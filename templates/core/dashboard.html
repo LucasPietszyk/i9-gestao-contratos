@@ -1,8 +1,9 @@
 {% extends "base.html" %}{% load formatos %}
 {% block titulo %}Dashboard{% endblock %}
-{% block migalha %}<h1>Carteira</h1>{% endblock %}
+{% block migalha %}<span class="mut">Workspace / Visão geral</span>{% endblock %}
 {% block conteudo %}
-<div class="cards">
+<div class="dashboard-intro"><div><div class="eyebrow">Controladoria de projetos</div><h1>Visão executiva</h1><p>Acompanhe a carteira de contratos e os boletins de medição.</p></div><a class="btn p" href="{% url 'contratos' %}">Consultar contratos</a></div>
+<div class="cards dashboard-kpis">
   <div class="card destaque"><span>Valor vigente da carteira</span><b>R$ {{ tot.vigente|brl0 }}</b><small>{{ linhas|length }} contrato{{ linhas|length|pluralize }} ativo{{ linhas|length|pluralize }}</small></div>
   <div class="card"><span>Medido e aprovado</span><b>R$ {{ tot.medido|brl0 }}</b></div>
   <div class="card"><span>Residual a medir</span><b>R$ {{ tot.residual|brl0 }}</b></div>
@@ -10,9 +11,9 @@
   {% if ver_margem %}<div class="card"><span>Margem orçada da carteira</span><b>{% if tot.margem is not None %}{{ tot.margem|pct }}{% else %}–{% endif %}</b><small>resultado ÷ receita, não média</small></div>{% endif %}
 </div>
 
-<div class="grade2">
+<div class="dashboard-layout">
   <section class="painel">
-    <h2>Contratos</h2>
+    <div class="panel-head"><div><h2>Carteira de contratos</h2><p>Avanço financeiro e residual de medição</p></div><a class="btn" href="{% url 'contratos' %}">Ver todos</a></div>
     {% if linhas %}
     <div class="tabela"><table>
       <thead><tr><th>Contrato</th><th>Cliente</th><th class="n">Vigente</th><th>Medido</th><th class="n">Residual</th><th>BM</th></tr></thead>
@@ -26,20 +27,20 @@
     </table></div>
     {% else %}<p class="vazio">Nenhum contrato visível para o seu perfil.</p>{% endif %}
   </section>
-  <aside>
+  <div class="dashboard-secondary">
     <section class="painel">
       <h2>Fila de BMs</h2>
-      <dl class="lista-def">
-        <dt>Em rascunho</dt><dd><a href="{% url 'bms' %}?status=rascunho">{{ fila.rascunho }}</a></dd>
-        <dt>Em revisão interna</dt><dd><a href="{% url 'bms' %}?status=revisao">{{ fila.revisao }}</a></dd>
-        <dt>Com o cliente</dt><dd><a href="{% url 'bms' %}?status=enviado">{{ fila.enviado }}</a></dd>
-        <dt>Aprovados, a liberar</dt><dd><a href="{% url 'bms' %}?status=aprovado">{{ fila.liberar }}</a></dd>
-      </dl>
+      <div class="queue-grid">
+<a class="queue-item" href="{% url 'bms' %}?status=rascunho"><span>Em rascunho</span><b>{{ fila.rascunho }}</b></a>
+<a class="queue-item" href="{% url 'bms' %}?status=revisao"><span>Revisão interna</span><b>{{ fila.revisao }}</b></a>
+<a class="queue-item" href="{% url 'bms' %}?status=enviado"><span>Com o cliente</span><b>{{ fila.enviado }}</b></a>
+<a class="queue-item" href="{% url 'bms' %}?status=aprovado"><span>Aprovados, a liberar</span><b>{{ fila.liberar }}</b></a>
+</div>
     </section>
     <section class="painel">
       <h2>Últimos BMs</h2>
-      {% for b in recentes %}<p style="margin:0 0 8px"><a href="{% url 'bm' b.pk %}">{{ b.rotulo }}</a> · {{ b.contrato.codigo }} · {{ b.competencia|date:"m/Y" }}<br>{% include "includes/status.html" with s=b.status rotulo=b.get_status_display %}</p>{% empty %}<p class="mut">Nenhum BM ainda.</p>{% endfor %}
+      {% for b in recentes %}<div class="recent-item"><div><a href="{% url 'bm' b.pk %}">{{ b.rotulo }}</a><small>{{ b.contrato.codigo }} · {{ b.competencia|date:"m/Y" }}</small></div>{% include "includes/status.html" with s=b.status rotulo=b.get_status_display %}</div>{% empty %}<p class="mut">Nenhum BM ainda.</p>{% endfor %}
     </section>
-  </aside>
+  </div>
 </div>
 {% endblock %}
