@@ -120,3 +120,25 @@ class SegurancaProducao(TestCase):
 
     def test_local_com_debug_sobe(self):
         self.assertEqual(self._check(DJANGO_DEBUG="1")[0], 0)
+
+
+class BackupAntesDeMigrar(TestCase):
+    """D31: toda migração local é precedida de cópia do banco."""
+
+    def test_copia_o_banco_antes_de_migrar(self):
+        import os
+        import subprocess
+        import sys
+        import tempfile
+        from pathlib import Path
+        pasta = Path(tempfile.mkdtemp())
+        banco = pasta / "db.sqlite3"
+        env = {k: v for k, v in os.environ.items() if not k.startswith("DJANGO_")} | {
+            "DJANGO_DEBUG": "1", "DATABASE_URL": f"sqlite:///{banco}"}
+        subprocess.run([sys.executable, "manage.py", "migrate", "core", "0001", "-v0"], env=env, check=True)
+        r = subprocess.run([sys.executable, "manage.py", "migrar_com_backup"], env=env, capture_output=True, text=True)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(len(list((pasta / "backups").glob("db_antes_*.sqlite3"))), 1)
+        r = subprocess.run([sys.executable, "manage.py", "migrar_com_backup"], env=env, capture_output=True, text=True)
+        self.assertIn("nenhuma migração pendente", r.stdout)
+        self.assertEqual(len(list((pasta / "backups").glob("*.sqlite3"))), 1)  # sem pendência, sem cópia

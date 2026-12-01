@@ -44,7 +44,7 @@ echo "Usando $(.venv/bin/python --version)"
 export DJANGO_DEBUG=1
 DADOS="$(cd .. && pwd)/dados-superapp"
 export DATABASE_URL="sqlite:///$DADOS/db_real.sqlite3"
-.venv/bin/python manage.py migrate --noinput
+.venv/bin/python manage.py migrar_com_backup
 .venv/bin/python manage.py importar_base_real "$DADOS/base_real.json"
 (sleep 4; open http://127.0.0.1:8000) &
 echo ""

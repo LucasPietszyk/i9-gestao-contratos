@@ -31,6 +31,9 @@ Hipóteses adotadas para não bloquear o protótipo (PRD, seção de premissas).
 | D25 | Um BM em andamento por contrato garantido por restrição no banco; criação de BM e configuração de faturamento travam a linha do contrato | Auditoria externa (item 11): dois cliques simultâneos geravam erro 500 | — |
 | D26 | Auditoria cobre alterações em lote (`update`, `bulk_*`), exclusões (inclusive em massa e em cascata), usuários, perfis, acesso a contratos e login; cada operação tem `lote` e `origem`. Admin não altera NF emitida, revisão aprovada nem item já medido | Auditoria externa (item 7) | — |
 | D27 | Seguro por padrão: DEBUG só com `DJANGO_DEBUG=1`; sem ele, exige chave forte e hosts; DEBUG recusado em hospedagem; HTTPS, HSTS e `check --deploy` no build | Auditoria externa (item 9) | — |
+| D29 | Sem integração com o Omie: a NF é digitada no app, de preferência ao liberar o BM (uma NF por empresa, opcional); recebimento fica só como previsão, sem baixa | Lucas não usará integração para as notas | Lucas |
+| D30 | NF com alocação por BM × bloco (muitos-para-muitos); faturamento parcial mantém o saldo do BM na previsão; cancelar NF devolve o saldo; estornar BM exige cancelar a NF antes | Auditoria externa (itens 1, 2, 3 e 8) | Lucas |
+| D31 | Toda migração local passa por `migrar_com_backup`: copia o banco para `backups/` antes de aplicar; nada é apagado | Lucas: "sempre mantenha cópia de segurança para as migrações" | Lucas |
 | D28 | Impostos sobre faturamento e receita líquida ficam para a fase C, com alíquotas por empresa e por vigência (reforma tributária: CBS/IBS) | Lucas vai confirmar com o Fiscal | Lucas |
 
 ## Fora do escopo desta entrega

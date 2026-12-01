@@ -45,7 +45,7 @@ export DJANGO_DEBUG=1
 DADOS="$(cd .. && pwd)/dados-superapp"
 mkdir -p "$DADOS"
 export DATABASE_URL="sqlite:///$DADOS/db_real.sqlite3"
-.venv/bin/python manage.py migrate --noinput
+.venv/bin/python manage.py migrar_com_backup
 if [ -f "$DADOS/base_real.json" ]; then .venv/bin/python manage.py importar_base_real "$DADOS/base_real.json"; else echo "Pacote de dados não encontrado em $DADOS/base_real.json"; fi
 (sleep 4; open http://127.0.0.1:8001) &
 echo ""
