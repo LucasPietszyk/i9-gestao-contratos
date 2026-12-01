@@ -1,43 +1,64 @@
-{% extends "base.html" %}{% load formatos %}
+{% extends "base.html" %}{% load formatos static %}
 {% block titulo %}Previsão de {{ visao }}{% endblock %}
-{% block migalha %}<h1>Previsão de {% if visao == "faturamento" %}faturamento{% else %}recebimento{% endif %}</h1>{% endblock %}
+{% block migalha %}<span class="mut">Controladoria / {{ visao|capfirst }}</span>{% endblock %}
 {% block conteudo %}
-<div class="cab">
-  <div class="acoes">
-    <a class="btn {% if visao == 'faturamento' %}p{% endif %}" href="?visao=faturamento&inicio={{ inicio|date:'Y-m' }}&meses={{ n }}">Faturamento (NF)</a>
-    <a class="btn {% if visao == 'recebimento' %}p{% endif %}" href="?visao=recebimento&inicio={{ inicio|date:'Y-m' }}&meses={{ n }}">Recebimento (caixa)</a>
-  </div>
-  <form class="form-linha" method="get"><input type="hidden" name="visao" value="{{ visao }}">
-    <label>A partir de<input type="month" name="inicio" value="{{ inicio|date:'Y-m' }}"></label>
-    <label>Meses<input type="number" name="meses" value="{{ n }}" min="3" max="18" style="width:70px"></label>
-    <button class="btn">Atualizar</button></form>
+<div class="finance-page" data-finance>
+<div class="dashboard-intro"><div><div class="eyebrow">Planejamento financeiro</div><h1>{% if visao == "faturamento" %}Gestão de faturamento{% else %}Previsão de recebimentos{% endif %}</h1><p>Realizado, programação financeira e acompanhamento mensal dos contratos.</p></div></div>
+<div class="finance-toolbar">
+<div class="acoes"><a class="btn {% if visao == 'faturamento' %}p{% endif %}" href="?visao=faturamento&inicio={{ inicio|date:'Y-m' }}&meses={{ n }}">Faturamento (NF)</a><a class="btn {% if visao == 'recebimento' %}p{% endif %}" href="?visao=recebimento&inicio={{ inicio|date:'Y-m' }}&meses={{ n }}">Recebimento (caixa)</a></div>
+<form class="form-linha" method="get"><input type="hidden" name="visao" value="{{ visao }}"><label>Início<input type="month" name="inicio" value="{{ inicio|date:'Y-m' }}"></label><label>Meses<input type="number" name="meses" value="{{ n }}" min="3" max="18" style="width:76px"></label><button class="btn">Atualizar</button></form>
 </div>
-
-<div class="cards">
-  <div class="card destaque"><span>Firme no período (NF + BM aprovado)</span><b>R$ {{ periodo_firme|brl0 }}</b><small>{% if periodo_geral %}{{ periodo_firme|pctfr:periodo_geral }} do total{% endif %}</small></div>
-  {% for t in totais %}<div class="card"><span><i class="leg o-{{ t.origem }}"></i>{{ t.rotulo }}</span><b>R$ {{ t.periodo|brl0 }}</b></div>{% endfor %}
+{% if visao == "faturamento" %}
+<section aria-labelledby="carteira-title">
+<div class="section-heading"><h2 id="carteira-title">Situação contratual</h2><span class="mut">Acumulado · independente do período selecionado</span></div>
+<div class="finance-kpis">
+{% include "faturamento/indicador_ui.html" with label="Valor contratual vigente" value=finance_ui.vigente %}
+{% include "faturamento/indicador_ui.html" with label="Faturado acumulado" value=finance_ui.faturado %}
+{% include "faturamento/indicador_ui.html" with label="Saldo a faturar" value=finance_ui.saldo_a_faturar %}
+{% include "faturamento/indicador_ui.html" with label="Residual a medir" value=finance_ui.residual_a_medir %}
 </div>
-<p class="mut" style="margin-top:-6px">{% if visao == "faturamento" %}Valor da NF no mês de competência. BM aprovado entra pelo líquido do BM (medição − descontos); quando a NF do BM é lançada, ele passa a contar como faturado.{% else %}Valor que entra no caixa: NF − descontos (adiantamento, retenção, impostos lançados), na data pela condição de pagamento do contrato (prazo e dias de pagamento; NF no dia {{ "25" }} quando a data não foi lançada).{% endif %} O BM do mês abate a projeção pelo valor: a parte coberta é substituída e não soma; a sobra aparece como “projeção a reprogramar”. BM em rascunho não abate a projeção.</p>
-
-<section class="painel">
-  <h2>Mês a mês</h2>
-  <div class="barras">{% for b in barras %}<div class="barra-mes"><div class="pilha">{% for o, v, h in b.partes %}{% if v %}<i class="o-{{ o }}" style="height:{{ h|stringformat:".1f" }}%" title="{{ o }}: R$ {{ v|brl0 }}"></i>{% endif %}{% endfor %}</div><small>{{ b.mes|date:"M/y"|capfirst }}</small><b>{{ b.total|brl0 }}</b></div>{% endfor %}</div>
-  <div class="legenda">{% for o, r in origens %}<span><i class="leg o-{{ o }}"></i>{{ r }}</span>{% endfor %}</div>
+<div class="finance-donuts">
+{% include "faturamento/rosca_ui.html" with label="Faturamento contratual" first_label="Faturado" second_label="Saldo a faturar" first=finance_ui.faturado second=finance_ui.saldo_a_faturar percent=finance_ui.pct_faturado color="navy" %}
+{% include "faturamento/rosca_ui.html" with label="Avanço das medições" first_label="Medido e aprovado" second_label="Residual a medir" first=finance_ui.medido second=finance_ui.residual_a_medir percent=finance_ui.pct_medido color="green" %}
+{% include "faturamento/rosca_ui.html" with label="Cobertura da programação" first_label="Programado" second_label="Sem programação" first=finance_ui.programado second=finance_ui.sem_programacao percent=finance_ui.pct_cobertura color="blue" %}
+</div>
+{% if not finance_ui %}<p class="finance-note">Indicadores contratuais acumulados aguardam disponibilização pelo serviço financeiro. Os dados do período abaixo já estão disponíveis.</p>{% endif %}
 </section>
-
+{% endif %}
+<section aria-labelledby="pipeline-title">
+<div class="section-heading"><h2 id="pipeline-title">Programação do período</h2><span class="mut">{{ p.meses.0|date:"m/Y" }} — {{ p.meses|last|date:"m/Y" }}</span></div>
+<div class="finance-kpis period-kpis">
+<div class="card destaque"><span>Total previsto no período</span><b data-money>R$ {{ periodo_geral|brl0 }}</b><small>Realizado + programação vigente</small></div>
+{% for t in totais %}<div class="card"><span><i class="leg o-{{ t.origem }}"></i>{% if t.origem == 'projecao' %}Projeções futuras{% else %}{{ t.rotulo }}{% endif %}</span><b data-money>R$ {{ t.periodo|brl0 }}</b></div>{% endfor %}
+</div>
+<section class="painel finance-chart">
+<div class="panel-head"><div><h2>Distribuição mensal</h2><p>Composição da programação por competência. Projeções futuras são parte natural do ciclo mensal de BM.</p></div><span class="chart-unit mut">R$</span></div>
+<div class="finance-chart-scroll"><div class="finance-bars">{% for b in barras %}<div class="finance-month"><div class="finance-plot"><div class="finance-stack">{% for o,v,h in b.partes %}{% if v %}<i class="o-{{ o }}" style="height:{{ h|stringformat:".1f" }}%" data-private-title="{{ o }}: R$ {{ v|brl0 }}" title="{{ o }}: R$ {{ v|brl0 }}"></i>{% endif %}{% endfor %}</div></div><b data-money>{{ b.total|brl0 }}</b><small>{{ b.mes|date:"M/y"|capfirst }}</small></div>{% endfor %}</div></div>
+<div class="legenda">{% for o,r in origens %}<span><i class="leg o-{{ o }}"></i>{% if o == 'projecao' %}Projeção futura{% else %}{{ r }}{% endif %}</span>{% endfor %}</div>
+</section>
+</section>
+<section class="painel finance-chart" aria-labelledby="performance-title">
+<div class="panel-head"><div><h2 id="performance-title">Realizado × Projetado</h2><p>Comparação com o planejamento original e suas revisões.</p></div></div>
+{% if finance_ui.performance %}
+<div class="performance-scroll"><table class="performance-table"><thead><tr><th>Mês</th><th class="n">Baseline</th><th class="n">Forecast</th><th class="n">Realizado</th><th class="n">Desvio</th><th class="n">Atingimento</th></tr></thead><tbody>{% for m in finance_ui.performance %}<tr><td>{{ m.label }}</td><td class="n" data-money>{{ m.baseline|brl0 }}</td><td class="n" data-money>{{ m.forecast|brl0 }}</td><td class="n">{% if m.realizado != None %}<span data-money>{{ m.realizado|brl0 }}</span>{% else %}—{% endif %}</td><td class="n">{% if m.desvio != None %}<span data-money>{{ m.desvio|brl0 }}</span>{% else %}—{% endif %}</td><td class="n">{% if m.atingimento != None %}{{ m.atingimento|pct }}{% else %}—{% endif %}</td></tr>{% endfor %}</tbody></table></div>
+{% else %}<div class="finance-empty"><strong>Histórico de planejamento ainda não disponível</strong><span>A comparação será exibida quando o backend fornecer baseline, forecast e realizado por mês. A programação vigente não substitui a baseline.</span></div>{% endif %}
+</section>
+<section class="painel finance-detail"><div class="panel-head"><div><h2>Cronograma financeiro por contrato</h2><p>Detalhamento dos lançamentos e totais mensais em R$.</p></div></div>
 <div class="tabela"><table class="compacta previsao">
   <thead><tr><th>Contrato</th><th class="n">Antes de {{ p.meses.0|date:"m/Y" }}</th>{% for m in p.meses %}<th class="n">{{ m|date:"M/y"|capfirst }}</th>{% endfor %}<th class="n">Depois</th><th class="n">Total período</th></tr></thead>
   <tbody>
   {% for l in linhas %}
     <tr><td><a href="{% url 'contrato' l.c.pk %}?aba=faturamento"><b>{{ l.c.codigo }}</b></a><br><span class="mut">{{ l.c.cliente.razao_social }} · {{ l.c.titulo|truncatechars:38 }}</span></td>
-      {% for cel in l.cel %}<td class="n">{% for origem, par in cel.partes.items %}<div class="parte o-{{ origem }}" title="{% for x in par.1 %}{{ x.rotulo }}: {{ x.descricao }} · receb. {{ x.data_recebimento|date:'d/m/Y' }}&#10;{% endfor %}">{{ par.0|brl0 }}</div>{% endfor %}</td>{% endfor %}
-      <td class="n"><b>{{ l.total|brl0 }}</b></td></tr>
+      {% for cel in l.cel %}<td class="n">{% for origem, par in cel.partes.items %}<div class="parte o-{{ origem }}" data-money title="{% for x in par.1 %}{{ x.rotulo }}: {{ x.descricao }} · receb. {{ x.data_recebimento|date:'d/m/Y' }}&#10;{% endfor %}">{{ par.0|brl0 }}</div>{% endfor %}</td>{% endfor %}
+      <td class="n"><b data-money>{{ l.total|brl0 }}</b></td></tr>
   {% endfor %}
   </tbody>
   <tfoot>
-    {% for t in totais %}<tr class="sub"><td><i class="leg o-{{ t.origem }}"></i>{{ t.rotulo }}</td>{% for v in t.vals %}<td class="n">{% if v %}{{ v|brl0 }}{% endif %}</td>{% endfor %}<td class="n">{{ t.periodo|brl0 }}</td></tr>{% endfor %}
-    <tr class="total"><td>Firme (NF + BM aprovado)</td>{% for v in firme %}<td class="n">{{ v|brl0 }}</td>{% endfor %}<td class="n">{{ periodo_firme|brl0 }}</td></tr>
-    <tr class="total"><td>Total previsto</td>{% for v in geral %}<td class="n">{{ v|brl0 }}</td>{% endfor %}<td class="n">{{ periodo_geral|brl0 }}</td></tr>
+    {% for t in totais %}<tr class="sub"><td><i class="leg o-{{ t.origem }}"></i>{{ t.rotulo }}</td>{% for v in t.vals %}<td class="n">{% if v %}<span data-money>{{ v|brl0 }}</span>{% endif %}</td>{% endfor %}<td class="n" data-money>{{ t.periodo|brl0 }}</td></tr>{% endfor %}
+    <tr class="total"><td>Firme (NF + BM aprovado)</td>{% for v in firme %}<td class="n" data-money>{{ v|brl0 }}</td>{% endfor %}<td class="n" data-money>{{ periodo_firme|brl0 }}</td></tr>
+    <tr class="total"><td>Total previsto</td>{% for v in geral %}<td class="n" data-money>{{ v|brl0 }}</td>{% endfor %}<td class="n" data-money>{{ periodo_geral|brl0 }}</td></tr>
   </tfoot>
 </table></div>
+</section>
+</div>
 {% endblock %}
