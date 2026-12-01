@@ -12,7 +12,7 @@ fc /b requirements.txt .venv\requirements.instalado >nul 2>nul || (
 )
 set DJANGO_DEBUG=1
 set DATABASE_URL=sqlite:///db_teste.sqlite3
-.venv\Scripts\python manage.py migrate --noinput
+.venv\Scripts\python manage.py migrar_com_backup
 .venv\Scripts\python manage.py seed_demo
 start "" cmd /c "timeout /t 4 >nul & start http://127.0.0.1:8000"
 echo.

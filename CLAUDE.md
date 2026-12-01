@@ -6,6 +6,7 @@ Projeto Django 5.2 do Super App de Gestão de Contratos da I9TMG. Leia `docs/PRD
 - Testes: `python manage.py test` (precisa passar antes de qualquer entrega)
 - Regras puras: `python -m unittest dominio.tests`
 - Dados de demonstração: `DJANGO_DEBUG=1 python manage.py seed_demo` (somente fictícios). Fora de produção, sempre `DJANGO_DEBUG=1`.
+- Migrar banco local: `DJANGO_DEBUG=1 python manage.py migrar_com_backup` (copia o banco para `backups/` antes; os atalhos já usam).
 - Teste de concorrência roda só com PostgreSQL (`DATABASE_URL=postgres://...`); no SQLite é pulado.
 
 ## Regras invioláveis (PRD)
