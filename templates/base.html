@@ -6,6 +6,8 @@
 <title>{% block titulo %}Super App de Contratos{% endblock %} · I9TMG</title>
 <link rel="stylesheet" href="{% static 'css/app.css' %}">
 <script src="{% static 'js/htmx.min.js' %}" defer></script>
+<script>try{if(sessionStorage.getItem("i9-privacy")==="1")document.documentElement.classList.add("privacy-on")}catch(e){}</script>
+<script src="{% static 'js/privacy-ui.js' %}" defer></script>
 </head>
 <body>
 <div class="app">
@@ -34,7 +36,7 @@
   <div class="main">
     <header class="topo">
       <div>{% block migalha %}{% endblock %}</div>
-      <div class="quem"><span class="user-avatar" aria-hidden="true">{{ user.username|first|upper }}</span><div><b>{{ user.get_full_name|default:user.username }}</b><br>
+      <div class="quem"><button type="button" class="btn privacy-button" id="privacy-toggle" aria-pressed="false" title="Modo apresentação: oculta valores nas telas compatíveis"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/><path class="privacy-slash" d="M3 3l18 18"/></svg><span>Ocultar valores</span></button><span class="user-avatar" aria-hidden="true">{{ user.username|first|upper }}</span><div><b>{{ user.get_full_name|default:user.username }}</b><br>
         {% for p in user.perfil.perfis %}{{ p|perfil_rotulo }}{% if not forloop.last %}, {% endif %}{% empty %}{% if user.is_superuser %}Administrador{% endif %}{% endfor %}
         </div><form method="post" action="{% url 'logout' %}" style="display:inline">{% csrf_token %}<button class="btn" style="min-height:28px;padding:0 10px;font-size:12px">Sair</button></form></div>
     </header>
