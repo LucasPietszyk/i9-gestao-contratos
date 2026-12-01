@@ -1,6 +1,7 @@
-from django.contrib import admin
+from django import forms
+from django.contrib import admin, messages
 
-from faturamento.models import AlocacaoNF, Lancamento, NotaFiscal
+from faturamento.models import AlocacaoNF, Lancamento, NotaFiscal, PrevisaoVersao
 
 
 @admin.register(Lancamento)
@@ -45,3 +46,40 @@ class NotaFiscalAdmin(admin.ModelAdmin):
 
     def has_delete_permission(self, request, obj=None):
         return False
+
+
+class CongelarForm(forms.ModelForm):
+    class Meta:
+        model = PrevisaoVersao
+        fields = ("organizacao", "nome", "baseline", "motivo")
+
+    def clean(self):
+        dados = super().clean()
+        org = dados.get("organizacao")
+        if org and dados.get("baseline") and PrevisaoVersao.objects.filter(organizacao=org, baseline=True).exists():
+            raise forms.ValidationError("Já existe uma baseline. Congele esta como revisão (desmarque baseline).")
+        return dados
+
+
+@admin.register(PrevisaoVersao)
+class PrevisaoVersaoAdmin(admin.ModelAdmin):
+    """Congelar a previsão atual (baseline ou revisão). Depois de criada, a versão é só consulta (D33)."""
+    form = CongelarForm
+    list_display = ("nome", "baseline", "criada_em", "criada_por", "motivo")
+    list_filter = ("baseline", "organizacao")
+    fields = ("organizacao", "nome", "baseline", "motivo")
+
+    def has_change_permission(self, request, obj=None):
+        return obj is None and super().has_change_permission(request, obj)
+
+    def has_delete_permission(self, request, obj=None):
+        return False
+
+    def get_readonly_fields(self, request, obj=None):
+        return self.fields if obj else ()
+
+    def save_model(self, request, obj, form, change):
+        from faturamento import painel
+        versao = painel.congelar(obj.organizacao, obj.nome, request.user, obj.motivo, obj.baseline)
+        obj.pk, obj.criada_em = versao.pk, versao.criada_em
+        messages.success(request, f"Previsão congelada como {versao.nome} ({versao.linhas.count()} linhas).")

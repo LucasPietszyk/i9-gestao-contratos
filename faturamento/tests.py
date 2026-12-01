@@ -4,6 +4,7 @@ from decimal import Decimal as D
 
 from django.test import TestCase
 
+from dominio import calculos as calc
 from dominio.calculos import RegraViolada
 
 from core.testes_base import montar
@@ -192,3 +193,103 @@ class NotasFiscais(TestCase):
         self.client.post(f"/bms/{b2.pk}/acao/", {"acao": "liberar", f"nf{self.bloco.pk}_numero": "900"})
         b2.refresh_from_db()
         self.assertEqual(b2.status, "aprovado")
+
+
+class PainelExecutivo(TestCase):
+    """D32–D34: indicadores do painel, cobertura, versões congeladas e Realizado × Projetado."""
+
+    def setUp(self):
+        montar(self)
+
+    def _liberado(self, competencia, medidas):
+        b = bm.criar_bm(self.contrato, competencia, self.pcp)
+        bm.salvar_avanco(b, medidas, self.pcp)
+        for acao, quem in (("enviar_revisao", self.pcp), ("enviar_cliente", self.gestor), ("aprovar", self.gestor),
+                           ("liberar", self.gestor)):
+            b, _ = bm.transicionar(b, acao, quem)
+        return b
+
+    def test_identidade_de_conciliacao_do_saldo_a_faturar(self):
+        from contratos.indicadores import indicadores
+        from faturamento import painel
+        notas.emitir_nf(self.contrato, self.financeiro, empresa=self.empresa, valor=D("500000"),
+                        competencia=date(2026, 9, 1), tipo=NotaFiscal.Tipo.ADIANTAMENTO)
+        b = self._liberado(date(2026, 10, 1), {self.itens["1.1"].pk: 50})
+        notas.emitir_nf(self.contrato, self.financeiro, empresa=self.empresa, valor=b.liquido,
+                        competencia=date(2026, 10, 1), alocacoes=[(b, b.liquido)])
+        f = painel.financeiro_do_contrato(self.contrato, date(2026, 11, 1))
+        ind = indicadores(self.contrato)
+        residual_proprio = f.vigente_proprio - ind.medido  # BM só mediu item próprio
+        self.assertEqual(f.saldo_a_faturar, f.vigente_proprio - f.faturado)
+        self.assertEqual(f.saldo_a_faturar, residual_proprio - f.adiantamento_a_amortizar + f.retencoes_a_liberar)
+
+    def test_cobertura_e_faturamento_direto_informado(self):
+        from faturamento import painel
+        b = self._liberado(date(2026, 10, 1), {self.itens["1.1"].pk: 50})
+        Lancamento.objects.create(contrato=self.contrato, tipo="projecao", competencia=date(2026, 12, 1),
+                                  descricao="BM futuro", valor_nf=D("300000"))
+        f = painel.financeiro_do_contrato(self.contrato, date(2026, 11, 1))
+        self.assertEqual(f.bm_aprovado_nao_faturado, b.liquido)
+        self.assertEqual(f.programado, b.liquido + D("300000"))
+        self.assertEqual(f.sem_programacao, f.saldo_a_faturar - f.programado)
+        self.assertEqual(f.status_cobertura, "parcial")
+        self.assertEqual((f.proximo_faturamento_mes, f.proximo_faturamento_valor), (date(2026, 11, 1), b.liquido))
+        self.contrato.fd_saldo_a_realizar = D("1000")
+        self.contrato.save()
+        f2 = painel.financeiro_do_contrato(self.contrato, date(2026, 11, 1))
+        self.assertEqual((f2.faturamento_direto, f2.fd_origem), (D("1000.00"), "informado"))
+        self.assertEqual(f2.vigente_proprio, f2.vigente - D("1000"))
+
+    def test_versao_congelada_nao_muda_e_so_uma_baseline(self):
+        from django.core.exceptions import ValidationError
+        from faturamento import painel
+        Lancamento.objects.create(contrato=self.contrato, tipo="projecao", competencia=date(2026, 12, 1),
+                                  descricao="BM futuro", valor_nf=D("300000"))
+        v = painel.congelar(self.org, "R00", self.financeiro, "plano inicial", baseline=True)
+        self.assertEqual(sum(l.faturamento for l in v.linhas.all()), D("300000.00"))
+        with self.assertRaises(RegraViolada):
+            painel.congelar(self.org, "R01", self.financeiro, baseline=True)
+        with self.assertRaises(ValidationError):
+            v.nome = "outro"
+            v.save()
+        from django.core.exceptions import PermissionDenied
+        with self.assertRaises(PermissionDenied):  # pcp não congela previsão
+            painel.congelar(self.org, "R09", self.pcp)
+
+    def test_realizado_x_projetado_respeita_meses_futuros_e_reprogramacao(self):
+        from faturamento import painel
+        out, nov, dez = date(2026, 10, 1), date(2026, 11, 1), date(2026, 12, 1)
+        proj = Lancamento.objects.create(contrato=self.contrato, tipo="projecao", competencia=out,
+                                         descricao="BM out", valor_nf=D("200000"))
+        Lancamento.objects.create(contrato=self.contrato, tipo="projecao", competencia=dez, descricao="BM dez",
+                                  valor_nf=D("100000"))
+        painel.congelar(self.org, "R00", self.financeiro, baseline=True)
+        b = self._liberado(out, {self.itens["1.1"].pk: 50})  # 105.000 líquido
+        notas.emitir_nf(self.contrato, self.financeiro, empresa=self.empresa, valor=b.liquido, competencia=out,
+                        alocacoes=[(b, b.liquido)])
+        proj.valor_nf = b.liquido  # a sobra foi reprogramada: a baseline não muda
+        proj.save()
+        d = painel.desempenho([self.contrato, self.outro], [out, nov, dez], hoje=nov)
+        m_out, m_nov, m_dez = d.meses
+        self.assertEqual((m_out.estado, m_nov.estado, m_dez.estado), ("encerrado", "em_andamento", "futuro"))
+        self.assertEqual((m_out.baseline, m_out.realizado), (D("200000.00"), b.liquido))
+        self.assertEqual(m_out.desvio, b.liquido - D("200000"))
+        self.assertEqual(m_out.atingimento, calc.percentual(b.liquido, D("200000")))
+        self.assertIsNone(m_dez.realizado)  # futuro não é desempenho negativo
+        self.assertIsNone(m_dez.desvio)
+        self.assertIsNone(m_nov.desvio)  # em andamento: só parcial
+        self.assertEqual(m_dez.baseline_acum, D("300000.00"))
+        self.assertEqual(d.por_contrato[0]["codigo"], "T-1")
+
+    def test_tela_e_json_entregam_os_indicadores(self):
+        self.client.force_login(self.financeiro)
+        r = self.client.get("/faturamento/?inicio=2026-10&meses=3")
+        self.assertEqual(r.status_code, 200)
+        self.assertIn("saldo_a_faturar", r.context["finance_ui"])
+        r = self.client.get("/faturamento/?inicio=2026-10&meses=3&formato=json")
+        self.assertEqual(r.status_code, 200)
+        dados = r.json()
+        self.assertIn("pct_cobertura", dados)
+        self.assertNotIn("custo_orcado", dados)  # margem e custo nunca vão no painel de faturamento
+        self.client.force_login(self.pcp)
+        self.assertEqual(self.client.get("/faturamento/?formato=json").status_code, 403)

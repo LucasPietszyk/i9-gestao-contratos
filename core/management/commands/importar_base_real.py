@@ -50,8 +50,10 @@ class Command(BaseCommand):
         if not caminho.exists():
             raise CommandError(f"Arquivo não encontrado: {caminho}")
         dados = json.loads(caminho.read_text(encoding="utf-8"))
-        if Organizacao.objects.filter(nome=dados["organizacao"]).exists():
+        org = Organizacao.objects.filter(nome=dados["organizacao"]).first()
+        if org is not None:
             self.stdout.write("Base real já carregada.")
+            self._ajustes(org, dados)
             return
         org = Organizacao.objects.create(nome=dados["organizacao"])
         logo = Path(settings.BASE_DIR, "static", "img", "logo_i9tmg.png")
@@ -73,6 +75,30 @@ class Command(BaseCommand):
         self.stdout.write(self.style.SUCCESS(
             f"Base real carregada: {len(dados['contratos'])} contratos. Usuário: "
             f"{', '.join(u['login'] for u in dados['usuarios'])} · senha inicial {senha} (troque em /admin)."))
+        self._ajustes(org, dados)
+
+    def _ajustes(self, org, dados):
+        """Ajustes idempotentes vindos do arquivo de dados reais, aplicados a cada execução.
+
+        - fd_saldo_a_realizar por contrato: só preenche se ainda estiver vazio (o que for editado no app vale).
+        - versao_inicial: congela a previsão como baseline se a organização ainda não tiver versão (D33).
+        """
+        from faturamento import painel
+        from faturamento.models import PrevisaoVersao
+        for c in dados["contratos"]:
+            if c.get("fd_saldo_a_realizar") is None:
+                continue
+            contrato = Contrato.objects.filter(organizacao=org, codigo=c["codigo"]).first()
+            if contrato and contrato.fd_saldo_a_realizar is None:
+                contrato.fd_saldo_a_realizar = calc.dinheiro(Decimal(str(c["fd_saldo_a_realizar"])))
+                contrato.save()
+                self.stdout.write(f"{contrato.codigo}: saldo de faturamento direto a realizar = "
+                                  f"{contrato.fd_saldo_a_realizar}")
+        inicial = dados.get("versao_inicial")
+        if inicial and not PrevisaoVersao.objects.filter(organizacao=org).exists():
+            dono = User.objects.filter(username=inicial.get("usuario", "lucas")).first()
+            v = painel.congelar(org, inicial["nome"], dono, inicial.get("motivo", ""), baseline=True)
+            self.stdout.write(f"Baseline congelada: {v.nome} ({v.linhas.count()} linhas).")
 
     def _contrato(self, org, empresas, c):
         cli = c["cliente"]

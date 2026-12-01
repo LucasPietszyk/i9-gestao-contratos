@@ -41,3 +41,15 @@ retenção           = % retenção × base (medição total ou só itens própr
 amortização        = mín(% amortização × medição, saldo do adiantamento)
 líquido da NF      = medição − desconto direto − retenção − amortização
 ```
+
+## Faturamento (v1.1)
+
+| Entidade | Campos principais | Regras |
+| --- | --- | --- |
+| NotaFiscal | contrato, empresa, tipo (bm/adiantamento/outra), número, série, competência, emissão, valor, descontos, recebimento previsto, status, motivo do cancelamento | (empresa, série, número) único quando há número; cancelada não soma; não se apaga |
+| AlocacaoNF | NF, BM, bloco, valor | N:M NF × BM; soma = valor da NF; cabe no saldo da empresa no BM liberado |
+| PrevisaoVersao | organização, nome, baseline, motivo, criada por/em | imutável; uma baseline por organização |
+| PrevisaoVersaoLinha | versão, contrato, origem, competência, mês de recebimento, faturamento, recebimento | imutável |
+| Contrato.fd_saldo_a_realizar | R$ ou vazio | FD previsto = realizado + este saldo (D32) |
+
+Painel e contrato de dados com o frontend: `docs/CONTRATO_DADOS_FRONTEND.md`.

@@ -34,6 +34,9 @@ Hipóteses adotadas para não bloquear o protótipo (PRD, seção de premissas).
 | D29 | Sem integração com o Omie: a NF é digitada no app, de preferência ao liberar o BM (uma NF por empresa, opcional); recebimento fica só como previsão, sem baixa | Lucas não usará integração para as notas | Lucas |
 | D30 | NF com alocação por BM × bloco (muitos-para-muitos); faturamento parcial mantém o saldo do BM na previsão; cancelar NF devolve o saldo; estornar BM exige cancelar a NF antes | Auditoria externa (itens 1, 2, 3 e 8) | Lucas |
 | D31 | Toda migração local passa por `migrar_com_backup`: copia o banco para `backups/` antes de aplicar; nada é apagado | Lucas: "sempre mantenha cópia de segurança para as migrações" | Lucas |
+| D32 | Painel de faturamento em base única (valor da NF própria). FD previsto = FD realizado + `fd_saldo_a_realizar` informado no contrato (vazio: itens diretos da EAP). Josapar: saldo de FD 2.245.755,40 (BM11) | A EAP marcava 6,5 mi como FD; o real é 3,1 mi e a R02 bate ao centavo com ele | Lucas (pendente de confirmação) |
+| D33 | Versões da previsão congeladas e imutáveis; uma baseline por organização; primeira baseline: "R02 – baseline de implantação" | Preservar o planejado; mesmo nome da planilha | Lucas (pendente de confirmação) |
+| D34 | Realizado × Projetado: projetado do mês = versão vigente no início do mês; desvio e atingimento só em mês encerrado; futuro sem desvio; recebimento realizado ausente enquanto não houver baixa | Pedido do Lucas (módulo Realizado × Projetado) | Lucas |
 | D28 | Impostos sobre faturamento e receita líquida ficam para a fase C, com alíquotas por empresa e por vigência (reforma tributária: CBS/IBS) | Lucas vai confirmar com o Fiscal | Lucas |
 
 ## Fora do escopo desta entrega

@@ -115,3 +115,24 @@ class Blocos(TestCase):
         blocos = [c.resumo_bloco(800000, 5, 25, 6000000), c.resumo_bloco(200000, 5, 25, 6000000, direto=True)]
         self.assertEqual(c.consolidar(blocos).liquido, antigo.liquido)
 
+
+
+class PainelExecutivo(TestCase):
+    def test_cobertura_do_exemplo_do_pedido(self):
+        # saldo 10 mi; programado 0,5 + 1 + 7,5 = 9 mi → 1 mi sem programação, 90%
+        sem, pct, status = c.cobertura(D("10000000"), D("9000000"))
+        self.assertEqual((sem, pct, status), (D("1000000.00"), D("90.00"), "parcial"))
+
+    def test_status_da_cobertura(self):
+        self.assertEqual(c.cobertura(D("500"), D("500.40"))[2], "integral")  # tolerância de R$ 1
+        self.assertEqual(c.cobertura(D("500"), D("0"))[2], "sem_programacao")
+        self.assertEqual(c.cobertura(D("500"), D("800"))[2], "acima_do_saldo")
+        self.assertEqual(c.cobertura(D("0"), D("0")), (D("0"), None, "sem_saldo"))
+
+    def test_percentual_sem_divisao_por_zero(self):
+        self.assertIsNone(c.percentual(D("10"), D("0")))
+        self.assertEqual(c.percentual(D("1"), D("3")), D("33.33"))
+
+    def test_desempenho_do_mes(self):
+        self.assertEqual(c.desempenho(D("1000000"), D("850000")), (D("-150000.00"), D("-15.00"), D("85.00")))
+        self.assertEqual(c.desempenho(D("0"), D("10"))[1:], (None, None))

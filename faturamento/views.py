@@ -2,17 +2,17 @@ from datetime import date
 
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
+from django.core.serializers.json import DjangoJSONEncoder
 from django.db import transaction
-from django.http import Http404
+from django.http import Http404, JsonResponse
 from django.shortcuts import redirect, render
 from django.views.decorators.http import require_POST
 
 from contratos.importacao import numero
-from core.permissoes import contrato_ou_404, contratos_visiveis, exigir
-from faturamento import servicos
 from contratos.models import EmpresaFaturadora
+from core.permissoes import contrato_ou_404, contratos_visiveis, exigir
 from dominio.calculos import RegraViolada
-from faturamento import notas
+from faturamento import notas, painel, servicos
 from faturamento.models import Lancamento, NotaFiscal
 from medicoes.models import BM
 
@@ -67,10 +67,17 @@ def previsao(request):
     for i, m in enumerate(p.meses, start=1):
         partes = [(t["origem"], t["vals"][i], float(t["vals"][i]) / float(maximo) * 100) for t in totais]
         barras.append({"mes": m, "partes": partes, "total": geral[i]})
+    finance_ui = painel.finance_ui(contratos, inicio, n, visao)
+    if request.GET.get("formato") == "json":
+        return JsonResponse(finance_ui, encoder=_JSON, json_dumps_params={"ensure_ascii": False})
     return render(request, "faturamento/previsao.html", {
         "p": p, "linhas": linhas, "totais": totais, "firme": firme, "geral": geral, "chaves": chaves,
         "visao": visao, "inicio": inicio, "n": n, "barras": barras, "origens": servicos.ORIGENS,
-        "periodo_firme": sum(firme[1:-1], 0), "periodo_geral": sum(geral[1:-1], 0)})
+        "periodo_firme": sum(firme[1:-1], 0), "periodo_geral": sum(geral[1:-1], 0), "finance_ui": finance_ui})
+
+
+class _JSON(DjangoJSONEncoder):
+    """Decimal sai como texto ("1234.56"), para o frontend não perder centavos em ponto flutuante."""
 
 
 @login_required
