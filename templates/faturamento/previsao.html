@@ -49,12 +49,12 @@
   <tbody>
   {% for l in linhas %}
     <tr><td><a href="{% url 'contrato' l.c.pk %}?aba=faturamento"><b>{{ l.c.codigo }}</b></a><br><span class="mut">{{ l.c.cliente.razao_social }} · {{ l.c.titulo|truncatechars:38 }}</span></td>
-      {% for cel in l.cel %}<td class="n" data-money>{% for origem, par in cel.partes.items %}<div class="parte o-{{ origem }}" data-money title="{% for x in par.1 %}{{ x.rotulo }}: {{ x.descricao }} · receb. {{ x.data_recebimento|date:'d/m/Y' }}&#10;{% endfor %}">{{ par.0|brl0 }}</div>{% endfor %}</td>{% endfor %}
-      <td class="n" data-money><b>{{ l.total|brl0 }}</b></td></tr>
+      {% for cel in l.cel %}<td class="n">{% for origem, par in cel.partes.items %}<div class="parte o-{{ origem }}" data-money title="{% for x in par.1 %}{{ x.rotulo }}: {{ x.descricao }} · receb. {{ x.data_recebimento|date:'d/m/Y' }}&#10;{% endfor %}">{{ par.0|brl0 }}</div>{% endfor %}</td>{% endfor %}
+      <td class="n"><b data-money>{{ l.total|brl0 }}</b></td></tr>
   {% endfor %}
   </tbody>
   <tfoot>
-    {% for t in totais %}<tr class="sub"><td><i class="leg o-{{ t.origem }}"></i>{{ t.rotulo }}</td>{% for v in t.vals %}<td class="n" data-money>{% if v %}{{ v|brl0 }}{% endif %}</td>{% endfor %}<td class="n" data-money>{{ t.periodo|brl0 }}</td></tr>{% endfor %}
+    {% for t in totais %}<tr class="sub"><td><i class="leg o-{{ t.origem }}"></i>{{ t.rotulo }}</td>{% for v in t.vals %}<td class="n">{% if v %}<span data-money>{{ v|brl0 }}</span>{% endif %}</td>{% endfor %}<td class="n" data-money>{{ t.periodo|brl0 }}</td></tr>{% endfor %}
     <tr class="total"><td>Firme (NF + BM aprovado)</td>{% for v in firme %}<td class="n" data-money>{{ v|brl0 }}</td>{% endfor %}<td class="n" data-money>{{ periodo_firme|brl0 }}</td></tr>
     <tr class="total"><td>Total previsto</td>{% for v in geral %}<td class="n" data-money>{{ v|brl0 }}</td>{% endfor %}<td class="n" data-money>{{ periodo_geral|brl0 }}</td></tr>
   </tfoot>
