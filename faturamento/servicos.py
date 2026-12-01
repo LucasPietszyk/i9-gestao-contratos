@@ -1,8 +1,8 @@
 """Previsão de faturamento e recebimento.
 
 Cada valor carrega a sua origem, para separar o que é firme do que é estimativa:
-  faturado        NF emitida (lançamento do tipo faturado)
-  bm_aprovado     BM aprovado/liberado ainda sem NF lançada — firme, vira NF
+  faturado        NF emitida (NotaFiscal válida)
+  bm_aprovado     parte do BM aprovado/liberado ainda sem NF (saldo a faturar) — firme, vira NF
   bm_em_aprovacao BM em rascunho, revisão interna ou com o cliente — provável
   projecao        projeção lançada à mão (estimativa)
   projecao_a_reprogramar  parte da projeção que o BM do mês não cobriu (soma, mas pede reprogramação)
@@ -18,7 +18,7 @@ from decimal import Decimal
 from django.conf import settings
 
 from dominio import calculos as calc
-from faturamento.models import Lancamento
+from faturamento.models import AlocacaoNF, Lancamento, NotaFiscal
 from medicoes import servicos as bm_servicos
 from medicoes.models import BM
 
@@ -88,36 +88,46 @@ def data_recebimento(contrato, competencia, data_nf=None):
 def linhas_do_contrato(contrato):
     linhas = []
     bms = list(contrato.bms.exclude(status__in=(BM.Status.DEVOLVIDO, BM.Status.ESTORNADO)))
-    nfs_de_bm = {}  # bm_id -> soma das NFs lançadas
-    for l in contrato.lancamentos.filter(tipo=Lancamento.Tipo.FATURADO).exclude(bm=None):
-        nfs_de_bm[l.bm_id] = nfs_de_bm.get(l.bm_id, ZERO) + l.valor_nf
+    alocado = defaultdict(lambda: ZERO)  # bm_id -> soma das NFs válidas alocadas
+    for a in AlocacaoNF.objects.filter(bm__contrato=contrato, nf__status=NotaFiscal.Status.EMITIDA):
+        alocado[a.bm_id] += a.valor
 
     # Valor que cada mês já tem em BM (fora rascunho): é o que abate a projeção daquele mês.
     cobertura = defaultdict(lambda: ZERO)
     for b in bms:
+        m = mes(b.competencia)
         if b.status == BM.Status.RASCUNHO:
-            origem, valor = "bm_rascunho", bm_servicos.resumo_financeiro(b).liquido
-        elif b.pk in nfs_de_bm:
-            cobertura[mes(b.competencia)] += nfs_de_bm[b.pk]
-            continue  # a NF já está nas linhas de faturado
-        elif b.status in BM.APROVADOS:
-            origem, valor = "bm_aprovado", b.liquido or ZERO
-        else:
-            origem, valor = "bm_em_aprovacao", bm_servicos.resumo_financeiro(b).liquido
-        valor = calc.dinheiro(valor)
-        if origem != "bm_rascunho":
-            cobertura[mes(b.competencia)] += valor
-        linhas.append(Linha(contrato, origem, mes(b.competencia), f"{b.rotulo} · {b.get_status_display().lower()}",
-                            valor, valor, data_recebimento(contrato, mes(b.competencia)), b))
+            valor = calc.dinheiro(bm_servicos.resumo_financeiro(b).liquido)
+            linhas.append(Linha(contrato, "bm_rascunho", m, f"{b.rotulo} · rascunho", valor, valor,
+                                data_recebimento(contrato, m), b))
+            continue
+        if b.status in BM.APROVADOS:
+            total = calc.dinheiro(b.liquido or ZERO)
+            cobertura[m] += total
+            saldo = total - alocado[b.pk]  # o que já tem NF aparece nas linhas de faturado
+            if saldo > 0:
+                rotulo = "saldo a faturar" if alocado[b.pk] else b.get_status_display().lower()
+                linhas.append(Linha(contrato, "bm_aprovado", m, f"{b.rotulo} · {rotulo}", saldo, saldo,
+                                    data_recebimento(contrato, m), b))
+            continue
+        valor = calc.dinheiro(bm_servicos.resumo_financeiro(b).liquido)
+        cobertura[m] += valor
+        linhas.append(Linha(contrato, "bm_em_aprovacao", m, f"{b.rotulo} · {b.get_status_display().lower()}",
+                            valor, valor, data_recebimento(contrato, m), b))
     meses_com_bm = {mes(b.competencia) for b in bms if b.status != BM.Status.RASCUNHO}
 
-    for l in contrato.lancamentos.select_related("bm").order_by("competencia", "id"):
+    for nf in contrato.notas.filter(status=NotaFiscal.Status.EMITIDA).order_by("competencia", "id"):
+        quando = nf.data_recebimento or data_recebimento(contrato, nf.competencia, nf.data_emissao)
+        desc = nf.descricao or (f"NF {nf.numero}" if nf.numero else "NF")
+        linhas.append(Linha(contrato, "faturado", mes(nf.competencia), desc, calc.dinheiro(nf.valor),
+                            calc.dinheiro(nf.valor_receber), quando, nf))
+
+    for l in contrato.lancamentos.filter(tipo=Lancamento.Tipo.PROJECAO).order_by("competencia", "id"):
         fat, receber = calc.dinheiro(l.valor_nf), calc.dinheiro(l.valor_receber)
-        quando = l.recebido_em or l.data_recebimento or data_recebimento(contrato, l.competencia, l.data_nf)
+        if not fat and not receber:
+            continue  # projeção inteiramente reprogramada para outro mês
+        quando = l.data_recebimento or data_recebimento(contrato, l.competencia, l.data_nf)
         m = mes(l.competencia)
-        if l.tipo == Lancamento.Tipo.FATURADO:
-            linhas.append(Linha(contrato, "faturado", m, l.descricao, fat, receber, quando, l, bool(l.recebido_em)))
-            continue
         if m not in meses_com_bm:
             linhas.append(Linha(contrato, "projecao", m, l.descricao, fat, receber, quando, l))
             continue

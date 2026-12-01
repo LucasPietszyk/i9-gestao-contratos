@@ -20,7 +20,7 @@ from contratos import importacao
 from contratos.models import BlocoFaturamento, Cliente, CondicaoComercial, Contrato, EmpresaFaturadora
 from core.models import Organizacao, PerfilUsuario
 from dominio import calculos as calc
-from faturamento.models import Lancamento
+from faturamento.models import AlocacaoNF, Lancamento, NotaFiscal
 from medicoes.models import BM, BMBloco, BMEvento, BMItem
 from medicoes.servicos import folhas
 
@@ -115,11 +115,21 @@ class Command(BaseCommand):
             bms[b["numero"]] = self._bm_historico(contrato, principal, por_codigo, b)
 
         for l in c.get("lancamentos", []):
+            if l["tipo"] == "faturado":  # NF histórica: já emitida, BM já liberado (D21, D29)
+                bm = bms.get(l.get("bm"))
+                tipo = (NotaFiscal.Tipo.BM if bm else NotaFiscal.Tipo.ADIANTAMENTO
+                        if "adiantamento" in l["descricao"].lower() else NotaFiscal.Tipo.OUTRA)
+                nf = NotaFiscal.objects.create(
+                    contrato=contrato, empresa=principal.empresa, tipo=tipo, numero=l.get("numero_nf", ""),
+                    competencia=mes(l["competencia"]), valor=D(l["valor_nf"]), descontos=D(l.get("descontos") or "0"),
+                    obs_descontos=(l.get("obs_descontos") or "")[:200], descricao=l["descricao"][:200])
+                if bm and nf.valor > 0:
+                    AlocacaoNF.objects.create(nf=nf, bm=bm, bloco=principal, valor=nf.valor)
+                continue
             Lancamento.objects.create(
                 contrato=contrato, tipo=l["tipo"], competencia=mes(l["competencia"]), descricao=l["descricao"][:200],
                 valor_nf=D(l["valor_nf"]), descontos=D(l.get("descontos") or "0"),
-                obs_descontos=(l.get("obs_descontos") or "")[:200], bm=bms.get(l.get("bm")),
-                numero_nf=l.get("numero_nf", ""), bloco=principal)
+                obs_descontos=(l.get("obs_descontos") or "")[:200], numero_nf=l.get("numero_nf", ""), bloco=principal)
 
     def _bm_historico(self, contrato, bloco, por_codigo, b):
         med, dd, ret, am, liq = (D(b[k]) for k in ("medicao", "dd", "ret", "am", "liquido"))

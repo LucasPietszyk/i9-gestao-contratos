@@ -83,8 +83,12 @@ def detalhe(request, pk):
     if aba == "faturamento":
         from faturamento.servicos import linhas_do_contrato
         ctx["linhas_fat"] = linhas_do_contrato(contrato)
-        ctx["bms_sem_nf"] = [b for b in contrato.bms.filter(status=BM.Status.LIBERADO).order_by("-numero")
-                             if not b.lancamentos.filter(tipo="faturado").exists()]
+        from faturamento import notas
+        ctx["bms_a_faturar"] = [(b, sum((s.saldo for s in notas.saldos_do_bm(b)), Decimal("0")))
+                                for b in contrato.bms.filter(status=BM.Status.LIBERADO).order_by("-numero")]
+        ctx["bms_a_faturar"] = [(b, saldo) for b, saldo in ctx["bms_a_faturar"] if saldo > 0]
+        ctx["empresas_nf"] = list({b.empresa_id: b.empresa for b in contrato.blocos.select_related("empresa")
+                                   .filter(tipo="proprio").exclude(empresa=None).order_by("ordem")}.values())
         ctx["tot_fat"] = {
             "faturado": sum((l.faturamento for l in ctx["linhas_fat"] if l.origem == "faturado"), Decimal("0")),
             "firme": sum((l.faturamento for l in ctx["linhas_fat"] if l.firme), Decimal("0")),

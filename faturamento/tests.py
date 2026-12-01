@@ -4,9 +4,12 @@ from decimal import Decimal as D
 
 from django.test import TestCase
 
+from dominio.calculos import RegraViolada
+
 from core.testes_base import montar
 from faturamento import servicos
-from faturamento.models import Lancamento
+from faturamento import notas
+from faturamento.models import Lancamento, NotaFiscal
 from medicoes import servicos as bm
 
 
@@ -37,8 +40,9 @@ class Previsao(TestCase):
         self.assertEqual(linhas[("bm_em_aprovacao", nov)].faturamento, D("7000.00"))
         self.assertEqual(linhas[("projecao", dez)].recebimento, D("45000.00"))
         # NF do BM lançada: o BM sai da previsão e vira faturado
-        Lancamento.objects.create(contrato=self.contrato, tipo="faturado", competencia=out, descricao="NF 123",
-                                  valor_nf=b1.liquido, bm=b1, numero_nf="123")
+        b1, _ = bm.transicionar(b1, "liberar", self.gestor)
+        notas.emitir_nf(self.contrato, self.financeiro, empresa=self.empresa, valor=b1.liquido, competencia=out,
+                        numero="123", alocacoes=[(b1, b1.liquido)])
         origens = [l.origem for l in servicos.linhas_do_contrato(self.contrato) if l.competencia == out]
         self.assertNotIn("bm_aprovado", origens)
         self.assertIn("faturado", origens)
@@ -75,11 +79,12 @@ class Previsao(TestCase):
         b = self._bm_aprovado(date(2026, 10, 1), {self.itens["1.1"].pk: 10})
         self.client.force_login(self.financeiro)
         dados = {"tipo": "faturado", "competencia": "2026-10", "valor_nf": "1000", "bm": b.pk, "numero_nf": "1"}
+        dados["empresa"] = self.empresa.pk
         self.client.post(f"/faturamento/lancar/{self.contrato.pk}/", dados)
-        self.assertFalse(Lancamento.objects.filter(bm=b).exists())  # aprovado, ainda não liberado
+        self.assertFalse(b.alocacoes_nf.exists())  # aprovado, ainda não liberado
         bm.transicionar(b, "liberar", self.gestor)
         self.client.post(f"/faturamento/lancar/{self.contrato.pk}/", dados)
-        self.assertEqual(Lancamento.objects.filter(bm=b).count(), 1)
+        self.assertEqual(b.alocacoes_nf.count(), 1)
 
     def test_data_de_recebimento_pela_condicao(self):
         # NF dia 25/11/2026 (quarta) + 15 dias = 10/12 (quinta); paga terça(1)/quinta(3) → 10/12
@@ -102,3 +107,88 @@ class Previsao(TestCase):
         self.assertFalse(Lancamento.objects.filter(pk=lanc.pk).exists())
         self.client.force_login(self.pcp)
         self.assertEqual(self.client.get("/faturamento/").status_code, 403)
+
+
+class NotasFiscais(TestCase):
+    """Fase B: várias NFs por BM, faturamento parcial, NF cobrindo dois BMs, cancelamento (teste 3 do PRD)."""
+
+    def setUp(self):
+        montar(self)
+
+    def _liberado(self, competencia, medidas):
+        b = bm.criar_bm(self.contrato, competencia, self.pcp)
+        bm.salvar_avanco(b, medidas, self.pcp)
+        bm.transicionar(b, "enviar_revisao", self.pcp)
+        bm.transicionar(b, "enviar_cliente", self.gestor)
+        bm.transicionar(b, "aprovar", self.gestor)
+        return bm.transicionar(b, "liberar", self.gestor)[0]
+
+    def _nf(self, valor, alocacoes=None, numero=""):
+        return notas.emitir_nf(self.contrato, self.financeiro, empresa=self.empresa, valor=D(valor),
+                               competencia=date(2026, 10, 1), numero=numero, alocacoes=alocacoes)
+
+    def test_bm_em_duas_nfs_cancelar_uma_recompoe_o_saldo(self):
+        b = self._liberado(date(2026, 10, 1), {self.itens["1.1"].pk: 50})
+        total = notas.saldo_a_faturar(b)
+        self.assertEqual(total, b.liquido)
+        nf1 = self._nf("60000", [(b, D("60000"))], "1")
+        self._nf("40000", [(b, D("40000"))], "2")
+        self.assertEqual(notas.saldo_a_faturar(b), total - D("100000"))
+        saldo = [l for l in servicos.linhas_do_contrato(self.contrato) if l.origem == "bm_aprovado"]
+        self.assertEqual(saldo[0].faturamento, total - D("100000"))  # o saldo segue na previsão
+        notas.cancelar_nf(nf1, self.financeiro, "valor errado")
+        self.assertEqual(notas.saldo_a_faturar(b), total - D("40000"))
+        faturado = sum(l.faturamento for l in servicos.linhas_do_contrato(self.contrato) if l.origem == "faturado")
+        self.assertEqual(faturado, D("40000.00"))
+
+    def test_nf_acima_do_saldo_numero_repetido_e_bm_nao_liberado_sao_recusados(self):
+        b = self._liberado(date(2026, 10, 1), {self.itens["1.1"].pk: 10})
+        with self.assertRaises(RegraViolada):
+            self._nf(b.liquido + 1, [(b, b.liquido + 1)])
+        self._nf("1000", [(b, D("1000"))], "77")
+        with self.assertRaises(RegraViolada):
+            self._nf("1000", [(b, D("1000"))], "77")
+        aberto = bm.criar_bm(self.contrato, date(2026, 11, 1), self.pcp)
+        with self.assertRaises(RegraViolada):
+            self._nf("10", [(aberto, D("10"))])
+
+    def test_uma_nf_cobrindo_dois_bms(self):
+        b1 = self._liberado(date(2026, 10, 1), {self.itens["1.1"].pk: 10})
+        b2 = self._liberado(date(2026, 11, 1), {self.itens["1.1"].pk: 10})
+        nf = self._nf(b1.liquido + b2.liquido, [(b1, b1.liquido), (b2, b2.liquido)], "500")
+        self.assertEqual(nf.alocacoes.count(), 2)
+        self.assertEqual(notas.saldo_a_faturar(b1) + notas.saldo_a_faturar(b2), D("0"))
+        with self.assertRaises(RegraViolada):  # partes precisam somar o valor da NF
+            self._nf("10", [(b1, D("5"))])
+
+    def test_estorno_exige_cancelar_a_nf_antes(self):
+        b = self._liberado(date(2026, 10, 1), {self.itens["1.1"].pk: 10})
+        nf = self._nf("1000", [(b, D("1000"))])
+        with self.assertRaises(RegraViolada):
+            bm.transicionar(b, "estornar", self.gestor, "erro de medição")
+        notas.cancelar_nf(nf, self.financeiro, "estorno do BM")
+        bm.transicionar(b, "estornar", self.gestor, "erro de medição")
+
+    def test_liberar_ja_registra_a_nf(self):
+        b = bm.criar_bm(self.contrato, date(2026, 10, 1), self.pcp)
+        bm.salvar_avanco(b, {self.itens["1.1"].pk: 10}, self.pcp)
+        bm.transicionar(b, "enviar_revisao", self.pcp)
+        bm.transicionar(b, "enviar_cliente", self.gestor)
+        b, _ = bm.transicionar(b, "aprovar", self.gestor)
+        self.client.force_login(self.gestor)
+        self.client.post(f"/bms/{b.pk}/acao/", {"acao": "liberar", f"nf{self.bloco.pk}_numero": "900",
+                                                f"nf{self.bloco.pk}_data": "2026-10-28"})
+        b.refresh_from_db()
+        self.assertEqual(b.status, "liberado")
+        nf = NotaFiscal.objects.get(numero="900")
+        self.assertEqual(nf.valor, b.liquido)  # valor em branco = valor a faturar
+        self.assertEqual(nf.competencia, date(2026, 10, 1))
+        # NF inválida desfaz a liberação inteira
+        b2 = bm.criar_bm(self.contrato, date(2026, 11, 1), self.pcp)
+        bm.salvar_avanco(b2, {self.itens["1.2"].pk: 5}, self.pcp)
+        bm.transicionar(b2, "enviar_revisao", self.pcp)
+        bm.transicionar(b2, "enviar_cliente", self.gestor)
+        b2, _ = bm.transicionar(b2, "aprovar", self.gestor)
+        self.client.post(f"/bms/{b2.pk}/acao/", {"acao": "liberar", f"nf{self.bloco.pk}_numero": "900"})
+        b2.refresh_from_db()
+        self.assertEqual(b2.status, "aprovado")

@@ -143,6 +143,36 @@ def a_receber_por_empresa(bm, fechamento=None) -> list[tuple[str, Decimal]]:
     return [(nome, calc.dinheiro(v)) for nome, v in contas.items()]
 
 
+def a_faturar_por_bloco(bm, fechamento=None) -> list[tuple[BlocoFaturamento, Decimal]]:
+    """Valor da NF de cada empresa neste BM, no primeiro bloco próprio dela. Mesma regra de
+    a_receber_por_empresa: descontos do faturamento direto e o desconto direto vão para a empresa principal."""
+    fechamento = fechamento if fechamento is not None else fechamento_blocos(bm)
+    blocos = [f.bloco for f in fechamento]
+    principal = bloco_principal(blocos)
+    if principal is None:
+        return []
+    primeiro_da_empresa = {}
+    for b in blocos:
+        if not b.direto and b.empresa_id and b.empresa_id not in primeiro_da_empresa:
+            primeiro_da_empresa[b.empresa_id] = b
+    contas: dict[int, Decimal] = {}
+    donos = {}
+    for f in fechamento:
+        dono = (primeiro_da_empresa.get(f.bloco.empresa_id, principal) if not f.bloco.direto else principal)
+        donos[dono.pk] = dono
+        contas[dono.pk] = contas.get(dono.pk, Decimal("0")) + f.resumo.a_receber
+    donos[principal.pk] = principal
+    contas[principal.pk] = contas.get(principal.pk, Decimal("0")) - bm.desconto_direto
+    contas = {pk: calc.dinheiro(v) for pk, v in contas.items()}
+    # O líquido congelado do BM é o número oficial: diferença de centavos do arredondamento por bloco
+    # fica na empresa principal, para a soma das NFs fechar exatamente com o BM.
+    if bm.liquido is not None:
+        diferenca = calc.dinheiro(bm.liquido) - sum(contas.values(), Decimal("0"))
+        if diferenca and abs(diferenca) <= Decimal("0.05"):
+            contas[principal.pk] += diferenca
+    return [(donos[pk], v) for pk, v in contas.items()]
+
+
 @dataclass
 class LinhaGrade:
     bm_item: BMItem
@@ -348,6 +378,9 @@ def transicionar(bm, acao, usuario, comentario="", aceitos: dict | None = None):
 
     if acao in ("devolver", "estornar") and not comentario.strip():
         raise RegraViolada("Informe o motivo.")
+
+    if acao == "estornar" and bm.alocacoes_nf.filter(nf__status="emitida").exists():
+        raise RegraViolada("Este BM tem NF emitida. Cancele a NF antes de estornar o BM.")
 
     if acao == "estornar" and bm.contrato.bms.filter(numero__gt=bm.numero).exclude(
             status__in=(S.DEVOLVIDO, S.ESTORNADO)).exists():

@@ -10,7 +10,10 @@ from django.views.decorators.http import require_POST
 from contratos.importacao import numero
 from core.permissoes import contrato_ou_404, contratos_visiveis, exigir
 from faturamento import servicos
-from faturamento.models import Lancamento
+from contratos.models import EmpresaFaturadora
+from dominio.calculos import RegraViolada
+from faturamento import notas
+from faturamento.models import Lancamento, NotaFiscal
 from medicoes.models import BM
 
 
@@ -73,51 +76,64 @@ def previsao(request):
 @login_required
 @require_POST
 def lancar(request, contrato_pk):
+    """Projeção (Lancamento) ou NF digitada (NotaFiscal, D29)."""
     contrato = contrato_ou_404(request.user, contrato_pk)
     exigir(request.user, "lancar_faturamento")
     volta = f"/contratos/{contrato.pk}/?aba=faturamento"
     try:
-        tipo = request.POST.get("tipo", Lancamento.Tipo.PROJECAO)
-        if tipo not in Lancamento.Tipo.values:
-            raise ValueError("Tipo inválido.")
+        tipo = request.POST.get("tipo", "projecao")
         competencia = _mes(request.POST.get("competencia", ""), None)
         if competencia is None:
             raise ValueError("Informe o mês.")
         valor = numero(request.POST.get("valor_nf", "0"))
         if valor < 0:
             raise ValueError("Valor não pode ser negativo.")
-        data_nf = None
-        if request.POST.get("data_nf"):
-            data_nf = date.fromisoformat(request.POST["data_nf"])
-        with transaction.atomic():
+        data_nf = date.fromisoformat(request.POST["data_nf"]) if request.POST.get("data_nf") else None
+        descricao = request.POST.get("descricao", "").strip()[:200]
+        if tipo == "projecao":
+            Lancamento.objects.create(
+                contrato=contrato, tipo=Lancamento.Tipo.PROJECAO, competencia=competencia,
+                descricao=descricao or "Projeção", valor_nf=valor,
+                descontos=numero(request.POST.get("descontos", "0")),
+                obs_descontos=request.POST.get("obs_descontos", "").strip()[:200])
+        elif tipo in ("faturado", "adiantamento"):
+            empresa = EmpresaFaturadora.objects.filter(pk=request.POST.get("empresa") or 0,
+                                                       organizacao=contrato.organizacao).first()
             bm = None
             if request.POST.get("bm"):
-                # Trava o BM: duas NFs lançadas ao mesmo tempo não passam pela checagem juntas.
-                bm = BM.objects.select_for_update().filter(pk=request.POST["bm"], contrato=contrato).first()
+                bm = BM.objects.filter(pk=request.POST["bm"], contrato=contrato).first()
                 if bm is None:
                     raise Http404()
-                if tipo != Lancamento.Tipo.FATURADO:
-                    raise ValueError("Só NF emitida (faturado) pode ser ligada a um BM.")
-                if bm.status != BM.Status.LIBERADO:
-                    raise ValueError(f"O {bm.rotulo} está {bm.get_status_display().lower()}: "
-                                     "só BM liberado para faturamento recebe NF.")
-                if bm.lancamentos.filter(tipo=Lancamento.Tipo.FATURADO).exists():
-                    raise ValueError(f"O {bm.rotulo} já tem NF lançada.")
-            _criar_lancamento(request, contrato, tipo, competencia, valor, bm, data_nf)
-    except (ValueError, TypeError) as e:
+            notas.emitir_nf(
+                contrato, request.user, empresa=empresa, valor=valor, competencia=competencia,
+                numero=request.POST.get("numero_nf", ""), serie=request.POST.get("serie", ""), data_emissao=data_nf,
+                descontos=numero(request.POST.get("descontos", "0")),
+                obs_descontos=request.POST.get("obs_descontos", ""),
+                descricao=descricao or (f"NF do {bm.rotulo}" if bm else ""),
+                alocacoes=[(bm, valor)] if bm else None,
+                tipo=NotaFiscal.Tipo.ADIANTAMENTO if tipo == "adiantamento" else None)
+        else:
+            raise ValueError("Tipo inválido.")
+    except (ValueError, TypeError, RegraViolada) as e:
         messages.error(request, str(e) or "Confira os valores.")
         return redirect(volta)
-    messages.success(request, "Lançamento registrado.")
+    messages.success(request, "NF registrada." if tipo != "projecao" else "Projeção registrada.")
     return redirect(volta)
 
 
-def _criar_lancamento(request, contrato, tipo, competencia, valor, bm, data_nf):
-    Lancamento.objects.create(
-        contrato=contrato, tipo=tipo, competencia=competencia,
-        descricao=(request.POST.get("descricao", "").strip() or ("NF" if tipo == "faturado" else "Projeção"))[:200],
-        valor_nf=valor, descontos=numero(request.POST.get("descontos", "0")),
-        obs_descontos=request.POST.get("obs_descontos", "").strip()[:200], bm=bm,
-        numero_nf=request.POST.get("numero_nf", "").strip()[:30], data_nf=data_nf)
+@login_required
+@require_POST
+def cancelar_nf(request, pk):
+    nf = NotaFiscal.objects.filter(pk=pk).first()
+    if nf is None:
+        raise Http404()
+    contrato = contrato_ou_404(request.user, nf.contrato_id)
+    try:
+        notas.cancelar_nf(nf, request.user, request.POST.get("motivo", ""))
+        messages.success(request, "NF cancelada. O saldo do BM voltou para a previsão.")
+    except RegraViolada as e:
+        messages.error(request, str(e))
+    return redirect(f"/contratos/{contrato.pk}/?aba=faturamento")
 
 
 @login_required
@@ -129,7 +145,7 @@ def excluir(request, pk):
     contrato = contrato_ou_404(request.user, lanc.contrato_id)
     exigir(request.user, "lancar_faturamento")
     if lanc.tipo != Lancamento.Tipo.PROJECAO:
-        messages.error(request, "NF emitida não se apaga aqui; corrija pelo cancelamento da NF.")
+        messages.error(request, "Lançamento histórico de NF não se apaga; cancele a NF.")
     else:
         lanc.delete()
         messages.success(request, "Projeção removida.")

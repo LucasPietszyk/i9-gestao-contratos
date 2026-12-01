@@ -139,27 +139,29 @@
   <div class="tabela" style="margin-bottom:16px"><table class="compacta">
     <thead><tr><th>Mês</th><th>Origem</th><th>Descrição</th><th class="n">Faturamento (R$)</th><th class="n">Recebimento (R$)</th><th>Recebe em</th><th></th></tr></thead>
     <tbody>{% for l in linhas_fat %}<tr><td>{{ l.competencia|date:"m/Y" }}</td><td><span class="parte o-{{ l.origem }}" style="border-right:0;border-left:3px solid var(--c);padding-left:6px">{{ l.rotulo }}</span></td>
-      <td>{{ l.descricao }}{% if l.ref.obs_descontos %}<br><small class="mut">descontos: {{ l.ref.obs_descontos }}</small>{% endif %}{% if l.ref.numero_nf %}<br><small class="mut">NF {{ l.ref.numero_nf }}</small>{% endif %}</td>
+      <td>{{ l.descricao }}{% if l.ref.obs_descontos %}<br><small class="mut">descontos: {{ l.ref.obs_descontos }}</small>{% endif %}{% if l.origem == "faturado" %}<br><small class="mut">{% if l.ref.numero %}NF {{ l.ref.numero }} · {% endif %}{{ l.ref.empresa.nome }}</small>{% endif %}</td>
       <td class="n">{{ l.faturamento|brl }}</td><td class="n">{{ l.recebimento|brl }}</td><td>{{ l.data_recebimento|date:"d/m/Y" }}{% if l.recebido %} ✓{% endif %}</td>
-      <td>{% if pode.lancar_faturamento and l.ref.tipo == "projecao" %}<form method="post" action="{% url 'excluir_lancamento' l.ref.pk %}">{% csrf_token %}<button class="btn mini perigo" title="Remover projeção">remover</button></form>{% endif %}</td></tr>
+      <td>{% if pode.lancar_faturamento and l.ref.tipo == "projecao" %}<form method="post" action="{% url 'excluir_lancamento' l.ref.pk %}">{% csrf_token %}<button class="btn mini perigo" title="Remover projeção">remover</button></form>{% endif %}
+        {% if pode.lancar_faturamento and l.origem == "faturado" %}<form method="post" action="{% url 'cancelar_nf' l.ref.pk %}" style="display:flex;gap:4px">{% csrf_token %}<input name="motivo" placeholder="motivo" required style="width:110px" aria-label="Motivo do cancelamento"><button class="btn mini perigo" title="Cancelar NF">cancelar NF</button></form>{% endif %}</td></tr>
     {% empty %}<tr><td colspan="7" class="vazio">Nenhum faturamento ou projeção lançado.</td></tr>{% endfor %}</tbody>
   </table></div>
   {% if pode.lancar_faturamento %}
   <form class="painel" method="post" action="{% url 'lancar_faturamento' c.pk %}">{% csrf_token %}
     <h2>Lançar</h2>
     <div class="form-linha">
-      <label>Tipo<select name="tipo"><option value="projecao">Projeção</option><option value="faturado">NF emitida</option></select></label>
+      <label>Tipo<select name="tipo"><option value="projecao">Projeção</option><option value="faturado">NF emitida</option><option value="adiantamento">NF de adiantamento</option></select></label>
+      <label>Empresa (NF)<select name="empresa">{% for e in empresas_nf %}<option value="{{ e.pk }}">{{ e.nome }}</option>{% endfor %}</select></label>
       <label>Mês<input type="month" name="competencia" required></label>
       <label>Descrição<input name="descricao" placeholder="ex.: Montagem 30%" style="width:220px"></label>
       <label>Valor da NF (R$)<input class="med" name="valor_nf" inputmode="decimal" required style="width:130px"></label>
       <label>Descontos no recebimento (R$)<input class="med" name="descontos" inputmode="decimal" value="0" style="width:130px"></label>
       <label>Motivo dos descontos<input name="obs_descontos" placeholder="adiantamento, retenção, impostos" style="width:200px"></label>
-      <label>BM desta NF<select name="bm"><option value="">—</option>{% for b in bms_sem_nf %}<option value="{{ b.pk }}">{{ b.rotulo }} · {{ b.competencia|date:"m/Y" }} · R$ {{ b.liquido|brl }}</option>{% endfor %}</select></label>
+      <label>BM desta NF<select name="bm"><option value="">—</option>{% for b, saldo in bms_a_faturar %}<option value="{{ b.pk }}">{{ b.rotulo }} · {{ b.competencia|date:"m/Y" }} · a faturar R$ {{ saldo|brl }}</option>{% endfor %}</select></label>
       <label>Nº NF<input name="numero_nf" style="width:90px"></label>
       <label>Data NF<input type="date" name="data_nf"></label>
       <button class="btn p">Lançar</button>
     </div>
-    <p class="mut" style="margin-bottom:0">Ao lançar a NF de um BM aprovado, o BM sai da previsão e passa a contar como faturado, sem contar duas vezes.</p>
+    <p class="mut" style="margin-bottom:0">NF de BM: só BM liberado, até o valor a faturar da empresa. Faturamento parcial é permitido; o saldo continua na previsão. Cancelar a NF devolve o valor ao saldo do BM.</p>
   </form>
   {% endif %}
 

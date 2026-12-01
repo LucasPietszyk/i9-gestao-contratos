@@ -116,6 +116,8 @@ STORAGES = {
                     if PRODUCAO else "django.contrib.staticfiles.storage.StaticFilesStorage"},
 }
 
+WHITENOISE_AUTOREFRESH = not PRODUCAO  # fora de produção não exige collectstatic
+
 DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
 LOGIN_URL = "login"
 LOGIN_REDIRECT_URL = "dashboard"
