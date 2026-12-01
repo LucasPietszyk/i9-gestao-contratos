@@ -4,10 +4,10 @@
 {% block conteudo %}
 <div class="dashboard-intro"><div><div class="eyebrow">Controladoria de projetos</div><h1>Visão executiva</h1><p>Acompanhe a carteira de contratos e os boletins de medição.</p></div><a class="btn p" href="{% url 'contratos' %}">Consultar contratos</a></div>
 <div class="cards dashboard-kpis">
-  <div class="card destaque"><span>Valor vigente da carteira</span><b>R$ {{ tot.vigente|brl0 }}</b><small>{{ linhas|length }} contrato{{ linhas|length|pluralize }} ativo{{ linhas|length|pluralize }}</small></div>
-  <div class="card"><span>Medido e aprovado</span><b>R$ {{ tot.medido|brl0 }}</b></div>
-  <div class="card"><span>Residual a medir</span><b>R$ {{ tot.residual|brl0 }}</b></div>
-  <div class="card"><span>Liberado para faturar (líquido)</span><b>R$ {{ tot.liberado|brl0 }}</b></div>
+  <div class="card destaque"><span>Valor vigente da carteira</span><b data-money>R$ {{ tot.vigente|brl0 }}</b><small>{{ linhas|length }} contrato{{ linhas|length|pluralize }} ativo{{ linhas|length|pluralize }}</small></div>
+  <div class="card"><span>Medido e aprovado</span><b data-money>R$ {{ tot.medido|brl0 }}</b></div>
+  <div class="card"><span>Residual a medir</span><b data-money>R$ {{ tot.residual|brl0 }}</b></div>
+  <div class="card"><span>Liberado para faturar (líquido)</span><b data-money>R$ {{ tot.liberado|brl0 }}</b></div>
   {% if ver_margem %}<div class="card"><span>Margem orçada da carteira</span><b>{% if tot.margem is not None %}{{ tot.margem|pct }}{% else %}–{% endif %}</b><small>resultado ÷ receita, não média</small></div>{% endif %}
 </div>
 
@@ -19,9 +19,9 @@
       <thead><tr><th>Contrato</th><th>Cliente</th><th class="n">Vigente</th><th>Medido</th><th class="n">Residual</th><th>BM</th></tr></thead>
       <tbody>{% for c, i in linhas %}
         <tr><td><a href="{% url 'contrato' c.pk %}"><b>{{ c.codigo }}</b></a><br><span class="mut">{{ c.titulo }}</span></td>
-          <td>{{ c.cliente.razao_social }}</td><td class="n">{{ i.vigente|brl0 }}</td>
+          <td>{{ c.cliente.razao_social }}</td><td class="n" data-money>{{ i.vigente|brl0 }}</td>
           <td><div class="barra" title="{{ i.pct_medido|pct }}"><i style="width:{{ i.pct_medido|floatformat:0 }}%"></i></div><small class="mut">{{ i.pct_medido|pct }}</small></td>
-          <td class="n">{{ i.residual_a_medir|brl0 }}</td>
+          <td class="n" data-money>{{ i.residual_a_medir|brl0 }}</td>
           <td>{% if i.bms_aguardando_cliente %}<span class="atencao">{{ i.bms_aguardando_cliente }} com o cliente</span>{% elif i.bms_abertos %}{{ i.bms_abertos }} em andamento{% else %}<span class="mut">–</span>{% endif %}</td></tr>
       {% endfor %}</tbody>
     </table></div>
