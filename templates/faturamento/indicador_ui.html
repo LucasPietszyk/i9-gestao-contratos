@@ -1,0 +1,1 @@
+{% load formatos %}<div class="card finance-kpi"><span>{{ label }}</span>{% if value != None and value != "" %}<b data-money>R$ {{ value|brl0 }}</b>{% else %}<b class="mut">—</b><small>Aguardando indicador</small>{% endif %}</div>
