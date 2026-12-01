@@ -6,11 +6,12 @@
 - Lancamento: projeções lançadas à mão. Os lançamentos "faturado" antigos foram migrados para NotaFiscal e
   ficam só como histórico (campo nota_fiscal); a previsão não os lê mais.
 """
+from django.conf import settings
 from django.core.exceptions import ValidationError
 from django.db import models
 
 from contratos.models import DINHEIRO, BlocoFaturamento, Contrato, EmpresaFaturadora
-from core.models import Auditado
+from core.models import Auditado, Organizacao
 
 
 class NotaFiscal(Auditado):
@@ -125,3 +126,52 @@ class Lancamento(Auditado):
     @property
     def valor_receber(self):
         return self.valor_nf - self.descontos
+
+
+class PrevisaoVersao(Auditado):
+    """Versão congelada da previsão (baseline e revisões R00, R01…). Nunca é alterada nem apagada (D33)."""
+    organizacao = models.ForeignKey(Organizacao, on_delete=models.PROTECT, related_name="versoes_previsao")
+    nome = models.CharField(max_length=60, help_text="Ex.: R02 – baseline de implantação")
+    baseline = models.BooleanField("é a baseline (projeção original aprovada)", default=False)
+    motivo = models.CharField(max_length=300, blank=True)
+    criada_por = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL,
+                                   related_name="+")
+    criada_em = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        verbose_name = "versão da previsão"
+        verbose_name_plural = "versões da previsão"
+        ordering = ["organizacao", "criada_em"]
+        constraints = [
+            models.UniqueConstraint(fields=["organizacao", "nome"], name="versao_previsao_nome_unico"),
+            models.UniqueConstraint(fields=["organizacao"], condition=models.Q(baseline=True),
+                                    name="uma_baseline_por_organizacao"),
+        ]
+
+    def __str__(self):
+        return self.nome
+
+    def save(self, *args, **kwargs):
+        if self.pk and type(self)._base_manager.filter(pk=self.pk).exists():
+            raise ValidationError("Versão congelada não se altera: crie uma nova revisão.")
+        return super().save(*args, **kwargs)
+
+
+class PrevisaoVersaoLinha(models.Model):
+    """Valor congelado: contrato × origem × mês de faturamento × mês de recebimento."""
+    versao = models.ForeignKey(PrevisaoVersao, on_delete=models.PROTECT, related_name="linhas")
+    contrato = models.ForeignKey(Contrato, on_delete=models.PROTECT, related_name="+")
+    origem = models.CharField(max_length=30)
+    competencia = models.DateField()
+    mes_recebimento = models.DateField()
+    faturamento = models.DecimalField(**DINHEIRO)
+    recebimento = models.DecimalField(**DINHEIRO)
+
+    class Meta:
+        verbose_name = "linha de versão da previsão"
+        indexes = [models.Index(fields=["versao", "competencia"]), models.Index(fields=["versao", "mes_recebimento"])]
+
+    def save(self, *args, **kwargs):
+        if self.pk:
+            raise ValidationError("Linha de versão congelada não se altera.")
+        return super().save(*args, **kwargs)

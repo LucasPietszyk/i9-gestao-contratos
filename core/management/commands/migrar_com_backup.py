@@ -24,7 +24,7 @@ class Command(BaseCommand):
         nomes = [f"{m.app_label}.{m.name}" for m, _ in pendentes]
         if connection.vendor == "sqlite":
             origem = Path(connection.settings_dict["NAME"])
-            if origem.exists():
+            if origem.exists() and origem.stat().st_size > 0:  # banco novo e vazio não precisa de cópia
                 pasta = origem.parent / "backups"
                 pasta.mkdir(exist_ok=True)
                 rotulo = nomes[-1].replace(".", "-")[:60]

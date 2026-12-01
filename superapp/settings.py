@@ -43,6 +43,7 @@ if PRODUCAO and not ALLOWED_HOSTS:
 CSRF_TRUSTED_ORIGINS = [o for o in os.environ.get("DJANGO_CSRF_TRUSTED_ORIGINS", "").split(",") if o]
 
 INSTALLED_APPS = [
+    "whitenoise.runserver_nostatic",  # runserver também serve os estáticos pelo WhiteNoise (sem cache local)
     "django.contrib.admin",
     "django.contrib.auth",
     "django.contrib.contenttypes",
@@ -117,6 +118,8 @@ STORAGES = {
 }
 
 WHITENOISE_AUTOREFRESH = not PRODUCAO  # fora de produção não exige collectstatic
+if not PRODUCAO:
+    WHITENOISE_MAX_AGE = 0  # navegador sempre confere se o CSS/JS mudou (telas novas aparecem sem limpar cache)
 
 DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
 LOGIN_URL = "login"

@@ -73,6 +73,10 @@ class Contrato(Auditado):
     data_fim = models.DateField("término", null=True, blank=True)
     valor_bruto = models.DecimalField("valor bruto", default=0, **DINHEIRO)
     valor_liquido = models.DecimalField("valor líquido", default=0, **DINHEIRO)
+    fd_saldo_a_realizar = models.DecimalField(
+        "saldo de faturamento direto a realizar (R$)", null=True, blank=True, **DINHEIRO,
+        help_text="Quanto do escopo ainda será faturado direto ao cliente por terceiros. Vazio: usa os itens "
+                  "marcados como diretos na EAP. FD previsto = FD já realizado nos BMs + este saldo (D32).")
     custo_orcado = models.DecimalField("custo orçado (baseline)", default=0, **DINHEIRO,
                                        help_text="Visível só para Diretoria e Gestor.")
     status = models.CharField(max_length=12, choices=Status.choices, default=Status.RASCUNHO)
