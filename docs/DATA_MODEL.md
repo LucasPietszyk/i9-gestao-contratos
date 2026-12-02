@@ -48,7 +48,8 @@ líquido da NF      = medição − desconto direto − retenção − amortiza�
 | --- | --- | --- |
 | NotaFiscal | contrato, empresa, tipo (bm/adiantamento/outra), número, série, competência, emissão, valor, descontos, recebimento previsto, status, motivo do cancelamento | (empresa, série, número) único quando há número; cancelada não soma; não se apaga |
 | AlocacaoNF | NF, BM, bloco, valor | N:M NF × BM; soma = valor da NF; cabe no saldo da empresa no BM liberado |
-| PrevisaoVersao | organização, nome, baseline, motivo, criada por/em | imutável; uma baseline por organização |
+| PrevisaoVersao | organização, contrato (vazio = carteira), nome, baseline, motivo, criada por/em | imutável; uma baseline da carteira; baselines do contrato B0, B1… (D42) |
+| AlteracaoProjecao | contrato, lote, competência, competência relacionada (reprogramação), valor anterior, valor novo, motivo, usuário, data | só inserção; uma linha por mês alterado na aba Planejamento (D43) |
 | PrevisaoVersaoLinha | versão, contrato, origem, competência, mês de recebimento, faturamento, recebimento | imutável |
 | Contrato.fd_saldo_a_realizar | R$ ou vazio | FD previsto = realizado + este saldo (D32) |
 | Recebimento | NF, data, valor, observação, status (válido/estornado), motivo do estorno | Σ válidos ≤ NF − descontos; nunca apagado (D35) |

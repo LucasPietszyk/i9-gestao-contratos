@@ -87,6 +87,11 @@ def data_recebimento(contrato, competencia, data_nf=None):
     return calc.vencimento(base, prazo, dias)
 
 
+def mes_do_bm(b) -> date:
+    """Mês em que o BM entra na previsão: a data prevista da NF, quando informada, move o BM (D36)."""
+    return mes(b.data_prevista_faturamento) if b.data_prevista_faturamento else mes(b.competencia)
+
+
 def linhas_do_contrato(contrato):
     linhas = []
     bms = list(contrato.bms.exclude(status__in=(BM.Status.DEVOLVIDO, BM.Status.ESTORNADO)))
@@ -96,9 +101,6 @@ def linhas_do_contrato(contrato):
 
     # Valor que cada mês já tem em BM (fora rascunho): é o que abate a projeção daquele mês.
     cobertura = defaultdict(lambda: ZERO)
-    def mes_do_bm(b):  # data prevista da NF, quando informada, move o BM na previsão (D36)
-        return mes(b.data_prevista_faturamento) if b.data_prevista_faturamento else mes(b.competencia)
-
     for b in bms:
         m = mes_do_bm(b)
         if b.status == BM.Status.RASCUNHO:

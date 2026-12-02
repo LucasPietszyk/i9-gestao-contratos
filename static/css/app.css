@@ -199,3 +199,32 @@ input.campo-numero{text-align:right;font-variant-numeric:tabular-nums}
 .ajuda-icone{display:inline-block;margin-left:4px;color:#173E56;cursor:help;font-size:.95em}
 .ajuda-icone:focus{outline:2px solid #173E56;outline-offset:2px;border-radius:50%}
 .obrig{color:#b42318}
+
+/* Entrega 3 — cabeçalho do contrato e aba Planejamento (D44) */
+.kpis-contrato{display:flex;flex-wrap:wrap;gap:6px 28px;padding:10px 16px;margin:0 0 14px;background:var(--bg);border:1px solid var(--line);border-radius:var(--radius)}
+.kpis-contrato>div{display:flex;flex-direction:column;min-width:130px}
+.kpis-contrato span{font-size:12px;color:var(--mut)}
+.kpis-contrato b{font-size:16px;color:var(--navy)}
+.kpis-contrato small{font-size:11.5px;color:var(--mut)}
+.plan-kpis{grid-template-columns:repeat(4,minmax(0,1fr))}
+.plan-kpis .card b{font-size:20px;white-space:nowrap}
+@media (max-width:900px){.plan-kpis{grid-template-columns:repeat(2,minmax(0,1fr))}}
+.plan-status{margin:-8px 0 16px;padding:8px 12px;border-radius:8px;border-left:4px solid var(--line);background:var(--bg)}
+.plan-status.cob-integral{border-color:var(--verde);background:var(--verde-bg)}
+.plan-status.cob-parcial,.plan-status.cob-sem_programacao{border-color:var(--laranja);background:var(--laranja-bg)}
+.plan-status.cob-acima_do_saldo{border-color:var(--vermelho);background:var(--vermelho-bg)}
+.plan-ferramentas{display:flex;flex-wrap:wrap;gap:10px 22px;align-items:flex-end;margin:10px 0 12px;padding:10px 12px;background:var(--soft);border-radius:8px}
+.plan-ferramentas .form-linha{margin:0}
+.plan-grade input.plan-valor{width:150px;text-align:right}
+.plan-grade tr.plan-passado td{color:var(--mut)}
+.plan-grade tr.plan-atual td{background:var(--navy-claro)}
+.plan-grade tr.plan-mudou td{background:#fff8e6}
+.plan-grade td.neg{color:var(--vermelho)}
+.plan-salvar{justify-content:flex-end;margin-top:12px}
+.plan-sujo{color:var(--laranja);font-weight:600}
+.sp-faturado{background:var(--verde-bg);color:var(--verde)}
+.sp-parcial,.sp-bm_aprovado{background:var(--azul-bg);color:var(--azul)}
+.sp-bm_em_aprovacao{background:var(--laranja-bg);color:var(--laranja)}
+.sp-nao_realizado{background:var(--vermelho-bg);color:var(--vermelho)}
+.sp-projetado{background:var(--navy-claro);color:var(--navy)}
+.sp-vazio{background:var(--soft);color:var(--mut)}

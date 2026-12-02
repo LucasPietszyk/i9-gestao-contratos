@@ -24,6 +24,7 @@ ACOES = {
     "ver_previsao": {P.DIRETORIA, P.GESTOR, P.COMERCIAL, P.FINANCEIRO},
     "lancar_faturamento": {P.DIRETORIA, P.GESTOR, P.FINANCEIRO},
     "registrar_recebimento": {P.DIRETORIA, P.FINANCEIRO},
+    "congelar_baseline": {P.DIRETORIA},  # D42: baseline do contrato (pode ser refeita, com motivo)
 }
 
 

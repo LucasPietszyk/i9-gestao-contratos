@@ -17,6 +17,7 @@ Projeto Django 5.2 do Super App de Gestão de Contratos da I9TMG. Leia `docs/PRD
 - Custo e margem só para quem tem `ver_margem` (inclui API JSON e exportações).
 - Modelos de negócio herdam `core.models.Auditado` (inclui `update`/`bulk_*` auditados). Exclusões e cadastros de acesso são auditados por sinais em `core/auditoria.py`. `AuditLog` é só inserção.
 - NF só para BM liberado. Um BM em andamento por contrato (restrição no banco).
+- Projeção de faturamento só pela aba Planejamento (`faturamento.planejamento.salvar`), com histórico; baseline por contrato só pela Diretoria (`painel.congelar_baseline`).
 - Painel de faturamento: cálculos só em `faturamento/painel.py`; o frontend consome `finance_ui` conforme `docs/CONTRATO_DADOS_FRONTEND.md`. Versões da previsão são imutáveis.
 - Não usar dados reais fora de produção autorizada. Credenciais só em variáveis de ambiente.
 - A IA nunca aprova, libera, estorna nem lança valor financeiro sozinha. Nada vai ao Omie sem autorização explícita.

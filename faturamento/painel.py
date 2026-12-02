@@ -156,21 +156,9 @@ def somar(financeiros) -> Financeiro:
 
 # --- Versões congeladas (baseline e revisões) -------------------------------------------------------------
 
-@transaction.atomic
-def congelar(organizacao, nome: str, usuario, motivo: str = "", baseline: bool = False) -> PrevisaoVersao:
-    """Grava a previsão atual de todos os contratos não encerrados da organização. Imutável depois."""
-    exigir(usuario, "lancar_faturamento")
-    nome = (nome or "").strip()[:60]
-    if not nome:
-        raise RegraViolada("Dê um nome à versão (ex.: R03).")
-    if PrevisaoVersao.objects.filter(organizacao=organizacao, nome=nome).exists():
-        raise RegraViolada(f"Já existe a versão {nome}.")
-    if baseline and PrevisaoVersao.objects.filter(organizacao=organizacao, baseline=True).exists():
-        raise RegraViolada("Já existe uma baseline. Congele esta como revisão.")
-    versao = PrevisaoVersao.objects.create(organizacao=organizacao, nome=nome, baseline=baseline,
-                                           motivo=(motivo or "")[:300], criada_por=usuario)
+def _gravar_linhas(versao, contratos):
     agregado = defaultdict(lambda: [ZERO, ZERO])
-    for c in Contrato.objects.filter(organizacao=organizacao).exclude(status="encerrado"):
+    for c in contratos:
         for ln in linhas_do_contrato(c):
             if ln.soma:
                 k = (c.pk, ln.origem, ln.competencia, mes(ln.data_recebimento))
@@ -180,6 +168,42 @@ def congelar(organizacao, nome: str, usuario, motivo: str = "", baseline: bool =
         PrevisaoVersaoLinha(versao=versao, contrato_id=c, origem=o, competencia=m, mes_recebimento=mr,
                             faturamento=calc.dinheiro(v[0]), recebimento=calc.dinheiro(v[1]))
         for (c, o, m, mr), v in agregado.items()])
+    return len(agregado)
+
+
+@transaction.atomic
+def congelar(organizacao, nome: str, usuario, motivo: str = "", baseline: bool = False) -> PrevisaoVersao:
+    """Grava a previsão atual de todos os contratos não encerrados da organização. Imutável depois."""
+    exigir(usuario, "lancar_faturamento")
+    nome = (nome or "").strip()[:60]
+    if not nome:
+        raise RegraViolada("Dê um nome à versão (ex.: R03).")
+    carteira = PrevisaoVersao.objects.filter(organizacao=organizacao, contrato=None)
+    if carteira.filter(nome=nome).exists():
+        raise RegraViolada(f"Já existe a versão {nome}.")
+    if baseline and carteira.filter(baseline=True).exists():
+        raise RegraViolada("Já existe uma baseline. Congele esta como revisão.")
+    versao = PrevisaoVersao.objects.create(organizacao=organizacao, nome=nome, baseline=baseline,
+                                           motivo=(motivo or "")[:300], criada_por=usuario)
+    _gravar_linhas(versao, Contrato.objects.filter(organizacao=organizacao).exclude(status="encerrado"))
+    return versao
+
+
+@transaction.atomic
+def congelar_baseline(contrato, usuario, motivo: str = "") -> PrevisaoVersao:
+    """Baseline do contrato (D42): B0 na primeira vez; B1, B2… quando refeita, sempre com motivo.
+    A nova baseline vale a partir do mês seguinte; os meses anteriores continuam com a que estava em vigor."""
+    exigir(usuario, "congelar_baseline")
+    contrato = Contrato.objects.select_for_update().get(pk=contrato.pk)
+    anteriores = PrevisaoVersao.objects.filter(contrato=contrato, baseline=True).count()
+    motivo = (motivo or "").strip()[:300]
+    if anteriores and not motivo:
+        raise RegraViolada("Informe o motivo para refazer a baseline (ex.: aditivo, mudança de cronograma).")
+    versao = PrevisaoVersao.objects.create(organizacao_id=contrato.organizacao_id, contrato=contrato,
+                                           nome=f"B{anteriores}", baseline=True, criada_por=usuario,
+                                           motivo=motivo or "Baseline inicial do contrato")
+    if not _gravar_linhas(versao, [contrato]):
+        raise RegraViolada("Não há faturamento programado para congelar. Preencha o planejamento antes.")
     return versao
 
 
@@ -227,17 +251,61 @@ class Desempenho:
     por_cliente: list = field(default_factory=list)
 
 
+def _versoes(contratos):
+    """Versões da carteira e baselines de cada contrato, em ordem de criação."""
+    carteira = list(PrevisaoVersao.objects.filter(organizacao=contratos[0].organizacao_id, contrato=None)
+                    .order_by("criada_em", "id"))
+    por_contrato = defaultdict(list)
+    for v in (PrevisaoVersao.objects.filter(contrato__in=[c.pk for c in contratos], baseline=True)
+              .order_by("criada_em", "id")):
+        por_contrato[v.contrato_id].append(v)
+    return carteira, por_contrato
+
+
 def desempenho(contratos, meses: list, visao: str = "faturamento", hoje: date | None = None) -> Desempenho:
+    """Baseline = baseline do contrato em vigor no início do mês (sem baseline própria: a da carteira).
+    Projetado = versão mais recente congelada antes do mês, da carteira ou do próprio contrato."""
     hoje = hoje or mes_atual()
     contratos = list(contratos)
     if not contratos or not meses:
         return Desempenho()
-    versoes = list(PrevisaoVersao.objects.filter(organizacao=contratos[0].organizacao_id).order_by("criada_em"))
-    base = next((v for v in versoes if v.baseline), None)
-    if base is None:
+    carteira, bases_c = _versoes(contratos)
+    base_cart = next((v for v in carteira if v.baseline), None)
+    if base_cart is None and not bases_c:
         return Desempenho()
     ids = [c.pk for c in contratos]
-    series = {v.pk: _serie(v, ids, visao) for v in versoes}
+    series = {v.pk: _serie(v, ids, visao) for v in carteira + [v for lst in bases_c.values() for v in lst]}
+    # empate na data (baseline copiada da carteira, D42): a da carteira prevalece, com os mesmos números
+    candidatas = {i: sorted(carteira + bases_c.get(i, []), key=lambda v: (v.criada_em, v.contrato_id is None))
+                  for i in ids}
+
+    def base_de(i, m):
+        return _versao_no_inicio(bases_c[i], m) if bases_c.get(i) else base_cart
+
+    def proj_de(i, m):
+        return _versao_no_inicio(candidatas[i], m) if candidatas[i] else None
+
+    def val(v, i, m):
+        return series[v.pk].get((i, m), ZERO) if v else ZERO
+
+    def rotulo_projetado(m):
+        vig = _versao_no_inicio(carteira, m) if carteira else None
+        proprias = {proj_de(i, m) for i in ids} - {None} - set(carteira)
+        if vig is None:
+            nomes = {v.nome for v in proprias}
+            return nomes.pop() if len(nomes) == 1 else "baselines dos contratos"
+        if any(v.criada_em > vig.criada_em for v in proprias):
+            return f"{vig.nome} + baselines refeitas"
+        return vig.nome
+
+    def rotulo_baseline():
+        refeitas = [v for lst in bases_c.values() for v in lst if not base_cart or v.criada_em > base_cart.criada_em]
+        if base_cart and not refeitas:
+            return base_cart.nome
+        if len(ids) == 1 and bases_c.get(ids[0]):
+            return bases_c[ids[0]][-1].nome
+        return "baselines dos contratos"
+
     prev = montar(contratos, meses[0], len(meses), visao)
     forecast_c = defaultdict(lambda: ZERO)  # (contrato, mês) -> valor
     for c, celulas in prev.linhas_contrato:
@@ -256,16 +324,13 @@ def desempenho(contratos, meses: list, visao: str = "faturamento", hoje: date | 
                   .values("nf__contrato_id", "data", "valor")):
             realizado_c[(r["nf__contrato_id"], r["data"].replace(day=1))] += r["valor"]
 
-    def soma(serie, m):
-        return calc.dinheiro(sum((serie.get((i, m), ZERO) for i in ids), ZERO))
-
-    saida = Desempenho(baseline=base.nome)
+    saida = Desempenho(baseline=rotulo_baseline())
     acum_b = acum_f = acum_r = ZERO
     por_contrato = defaultdict(lambda: {"projetado": ZERO, "realizado": ZERO, "baseline": ZERO})
     for m in meses:
         estado = "futuro" if m > hoje else "em_andamento" if m == hoje else "encerrado"
-        vigente = _versao_no_inicio(versoes, m)
-        b, p = soma(series[base.pk], m), soma(series[vigente.pk], m)
+        b = calc.dinheiro(sum((val(base_de(i, m), i, m) for i in ids), ZERO))
+        p = calc.dinheiro(sum((val(proj_de(i, m), i, m) for i in ids), ZERO))
         fc = calc.dinheiro(sum((forecast_c[(i, m)] for i in ids), ZERO))
         r = calc.dinheiro(sum((realizado_c[(i, m)] for i in ids), ZERO))
         desvio = desvio_pct = ating = ating_parcial = desvio_b = None
@@ -273,8 +338,8 @@ def desempenho(contratos, meses: list, visao: str = "faturamento", hoje: date | 
             desvio, desvio_pct, ating = calc.desempenho(p, r)
             desvio_b = calc.dinheiro(r - b)
             for i in ids:
-                por_contrato[i]["projetado"] += series[vigente.pk].get((i, m), ZERO)
-                por_contrato[i]["baseline"] += series[base.pk].get((i, m), ZERO)
+                por_contrato[i]["projetado"] += val(proj_de(i, m), i, m)
+                por_contrato[i]["baseline"] += val(base_de(i, m), i, m)
                 por_contrato[i]["realizado"] += realizado_c[(i, m)]
         elif r is not None and estado == "em_andamento":
             ating_parcial = calc.percentual(r, p)
@@ -283,8 +348,8 @@ def desempenho(contratos, meses: list, visao: str = "faturamento", hoje: date | 
         if r is not None and estado != "futuro":
             acum_r += r
         saida.meses.append(MesDesempenho(
-            m, rotulo_mes(m), estado, b, fc, p, vigente.nome, r if estado != "futuro" else None, desvio, desvio_pct,
-            ating, ating_parcial, desvio_b, calc.dinheiro(acum_b), calc.dinheiro(acum_f),
+            m, rotulo_mes(m), estado, b, fc, p, rotulo_projetado(m), r if estado != "futuro" else None, desvio,
+            desvio_pct, ating, ating_parcial, desvio_b, calc.dinheiro(acum_b), calc.dinheiro(acum_f),
             calc.dinheiro(acum_r) if (r is not None and estado != "futuro") else None))
 
     nomes = {c.pk: c for c in contratos}
@@ -332,3 +397,93 @@ def finance_ui(contratos, inicio: date, n_meses: int, visao: str = "faturamento"
     return {**asdict(carteira), "mes_referencia": hoje, "contratos": por_contrato, "por_cliente": por_cliente,
             "performance": [asdict(m) for m in d.meses], "performance_baseline": d.baseline,
             "desvios_contratos": d.por_contrato, "desvios_clientes": d.por_cliente}
+
+
+# --- Aba Planejamento do contrato (D44) -------------------------------------------------------------------
+
+def _texto_situacao(m, hoje, fat, bm_saldo, bm_aprov, em_aprov, proj, a_reprog):
+    if fat > 0:
+        return ("faturado", "Faturado") if bm_saldo <= 0 else ("parcial", "Faturado em parte")
+    if bm_aprov > 0:
+        return "bm_aprovado", "BM aprovado"
+    if em_aprov > 0:
+        return "bm_em_aprovacao", "BM em aprovação"
+    if m < hoje and a_reprog > 0:
+        return "nao_realizado", "Não realizado: reprogramar"
+    if proj > 0:
+        return "projetado", "Projetado"
+    return "vazio", "Sem programação"
+
+
+def planejamento_do_contrato(contrato, hoje: date | None = None) -> dict:
+    """Uma linha por mês: baseline, projeção (editável a partir do mês atual), BM aprovado e faturado
+    (travados: vêm dos BMs e das NFs) e desvio do mês encerrado. Mês futuro nunca tem desvio."""
+    from faturamento.models import AlocacaoNF, AlteracaoProjecao, Lancamento
+    from faturamento.servicos import mes_do_bm
+    from medicoes.models import BM
+    hoje = hoje or mes_atual()
+    linhas = linhas_do_contrato(contrato)
+    f = financeiro_do_contrato(contrato, hoje, linhas)
+
+    def por_mes(origem):
+        saida = defaultdict(lambda: ZERO)
+        for l in linhas:
+            if l.origem == origem:
+                saida[l.competencia] += l.faturamento
+        return saida
+
+    proj = defaultdict(lambda: ZERO)
+    for l in contrato.lancamentos.filter(tipo=Lancamento.Tipo.PROJECAO):
+        proj[mes(l.competencia)] += l.valor_nf
+    em_aprov, faturado = por_mes("bm_em_aprovacao"), por_mes("faturado")
+    bm_saldo, a_reprog = por_mes("bm_aprovado"), por_mes("projecao_a_reprogramar")
+    # BM aprovado no mês de faturamento: a parte com NF no mês da NF; o saldo sem NF no mês previsto do BM.
+    # (Um BM que consolida meses anteriores aparece onde foi faturado, não todo no mês da medição.)
+    bm_aprov = defaultdict(lambda: ZERO, bm_saldo)
+    for a in (AlocacaoNF.objects.filter(bm__contrato=contrato, bm__status__in=BM.APROVADOS,
+                                        nf__status=NotaFiscal.Status.EMITIDA).select_related("nf")):
+        bm_aprov[mes(a.nf.competencia)] += a.valor
+    cobertura = defaultdict(lambda: ZERO)  # o que abate a projeção do mês, igual à previsão (linhas_do_contrato)
+    for b in contrato.bms.filter(status__in=BM.APROVADOS):
+        cobertura[mes_do_bm(b)] += calc.dinheiro(b.liquido or ZERO)
+    for l in linhas:  # projeção de mês passado sem BM nenhum também está "a reprogramar"
+        if l.origem == "projecao" and l.competencia < hoje:
+            a_reprog[l.competencia] += l.faturamento
+
+    baselines = list(PrevisaoVersao.objects.filter(contrato=contrato, baseline=True)
+                     .select_related("criada_por").order_by("-criada_em"))
+    com_dado = [m for serie in (proj, bm_aprov, em_aprov, faturado) for m, v in serie.items() if v]
+    if baselines:
+        com_dado += list(PrevisaoVersaoLinha.objects.filter(versao__in=baselines)
+                         .values_list("competencia", flat=True).distinct())
+    inicio, fim = min(com_dado + [hoje]), max(com_dado + [hoje])
+    meses, m = [], inicio
+    while m <= fim:
+        meses.append(m)
+        m = somar_meses(m, 1)
+    base_mes = {x.mes: x.baseline for x in desempenho([contrato], meses, "faturamento", hoje).meses} \
+        if baselines else {}
+
+    tabela = []
+    for m in meses:
+        b = base_mes.get(m) if baselines else None
+        p, fat = calc.dinheiro(proj[m]), calc.dinheiro(faturado[m])
+        desvio = None
+        if m < hoje:
+            desvio = calc.dinheiro(fat - (b if b is not None else p))
+        codigo, texto = _texto_situacao(m, hoje, fat, bm_saldo[m], bm_aprov[m], em_aprov[m], p, a_reprog[m])
+        tabela.append({
+            "mes": m, "chave": f"{m:%Y-%m}", "rotulo": rotulo_mes(m), "editavel": m >= hoje,
+            "baseline": b, "projecao": p, "bm_aprovado": calc.dinheiro(bm_aprov[m]),
+            "bm_em_aprovacao": calc.dinheiro(em_aprov[m]), "faturado": fat, "desvio": desvio,
+            "a_reprogramar": calc.dinheiro(a_reprog[m]),
+            "cobertura_bm": calc.dinheiro(cobertura[m] + em_aprov[m]),  # o que o BM do mês já cobre da projeção
+            "situacao": codigo, "situacao_texto": texto})
+    soma = lambda k: calc.dinheiro(sum((x[k] or ZERO for x in tabela), ZERO))  # noqa: E731
+    return {
+        "financeiro": f, "meses": tabela, "mes_atual": hoje,
+        "totais": {k: soma(k) for k in ("baseline", "projecao", "bm_aprovado", "faturado")},
+        "tem_baseline": bool(baselines), "baselines": baselines,
+        "fixo_programado": calc.dinheiro(f.bm_aprovado_nao_faturado + f.bm_em_aprovacao),
+        "historico": list(AlteracaoProjecao.objects.filter(contrato=contrato).select_related("usuario")[:300]),
+    }

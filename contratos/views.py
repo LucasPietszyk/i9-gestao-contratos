@@ -16,8 +16,9 @@ from core.permissoes import contrato_ou_404, contratos_visiveis, exigir, pode
 from dominio.calculos import RegraViolada
 from medicoes.models import BM, BMItem
 
-ABAS = [("resumo", "Resumo"), ("itens", "Itens"), ("bm", "BM"), ("faturamento", "Faturamento"),
-        ("custos", "Custos"), ("aditivos", "Aditivos"), ("documentos", "Documentos"), ("historico", "Histórico")]
+ABAS = [("resumo", "Resumo"), ("itens", "Itens / EAP"), ("planejamento", "Planejamento"),
+        ("bm", "Boletins de medição"), ("faturamento", "Faturamento"), ("custos", "Custos"),
+        ("aditivos", "Aditivos e pleitos"), ("documentos", "Documentos"), ("historico", "Histórico")]
 EM_BREVE = {"custos": "Etapa 4 — orçamento, realizado, compromissos e EAC.",
             "aditivos": "Etapa 2 (P2) — aditivos e pleitos.",
             "documentos": "Etapa 1 (próxima entrega) — anexos do contrato e evidências."}
@@ -72,6 +73,21 @@ def detalhe(request, pk):
            "ind": indicadores(contrato), "ver_margem": pode(request.user, "ver_margem"),
            "condicoes": getattr(contrato, "condicoes", None) if pode(request.user, "ver_condicoes") else None}
     ctx["blocos"] = list(contrato.blocos.select_related("empresa"))
+    from faturamento import painel
+    ver_valores = pode(request.user, "ver_previsao")
+    if aba == "planejamento" and ver_valores:
+        ctx["plan"] = painel.planejamento_do_contrato(contrato)
+        ctx["fin"] = ctx["plan"]["financeiro"]
+        ctx["plan_dados"] = {
+            "mes_atual": f'{ctx["plan"]["mes_atual"]:%Y-%m}',
+            "saldo_a_faturar": str(ctx["fin"].saldo_a_faturar), "fixo": str(ctx["plan"]["fixo_programado"]),
+            "meses": [{"chave": m["chave"], "rotulo": m["rotulo"], "editavel": m["editavel"],
+                       "projecao": str(m["projecao"]), "cobertura": str(m["cobertura_bm"]),
+                       "a_reprogramar": str(m["a_reprogramar"])} for m in ctx["plan"]["meses"]],
+            "pendente": request.session.pop(f"planejamento_{contrato.pk}", None)}
+    else:
+        ctx["fin"] = painel.financeiro_do_contrato(contrato)  # cabeçalho (valores só para quem vê a previsão)
+    ctx["ver_valores"] = ver_valores
     if aba == "itens":
         ctx["arvore"], ctx["revisao"] = _arvore(contrato)
         ctx["empresas"] = EmpresaFaturadora.objects.filter(organizacao=contrato.organizacao, ativa=True)
@@ -98,6 +114,7 @@ def detalhe(request, pk):
             "projecao": sum((l.faturamento for l in ctx["linhas_fat"] if l.origem in ("projecao", "projecao_a_reprogramar", "bm_em_aprovacao")),
                             Decimal("0")),
         }
+        ctx["linhas_fat"] = [l for l in ctx["linhas_fat"] if not l.origem.startswith("projecao")]  # D44
     if aba == "historico":
         ctx["logs"] = AuditLog.objects.filter(contrato_id=contrato.pk).select_related("usuario")[:200]
     if aba == "resumo":

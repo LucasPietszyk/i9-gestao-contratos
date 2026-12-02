@@ -1,3 +1,4 @@
+import json
 from datetime import date
 
 from django.contrib import messages
@@ -14,8 +15,8 @@ from contratos.models import EmpresaFaturadora
 from core import formularios
 from core.permissoes import contrato_ou_404, contratos_visiveis, exigir
 from dominio.calculos import RegraViolada
-from faturamento import notas, painel, servicos
-from faturamento.models import Lancamento, NotaFiscal, Recebimento
+from faturamento import notas, painel, planejamento, servicos
+from faturamento.models import NotaFiscal, Recebimento
 from medicoes.models import BM
 
 
@@ -82,12 +83,14 @@ class _JSON(DjangoJSONEncoder):
 @login_required
 @require_POST
 def lancar(request, contrato_pk):
-    """Projeção (Lancamento) ou NF digitada (NotaFiscal, D29)."""
+    """NF digitada (NotaFiscal, D29). Projeção não entra mais aqui: só pela aba Planejamento (D44)."""
     contrato = contrato_ou_404(request.user, contrato_pk)
     exigir(request.user, "lancar_faturamento")
     volta = f"/contratos/{contrato.pk}/?aba=faturamento"
     try:
-        tipo = request.POST.get("tipo", "projecao")
+        tipo = request.POST.get("tipo", "faturado")
+        if tipo == "projecao":
+            raise ValueError("A projeção agora é editada na aba Planejamento do contrato.")
         competencia = _mes(request.POST, "competencia", None)
         if competencia is None:
             raise ValueError("Informe a competência (mês e ano).")
@@ -96,13 +99,7 @@ def lancar(request, contrato_pk):
             raise ValueError("Valor não pode ser negativo.")
         data_nf = date.fromisoformat(request.POST["data_nf"]) if request.POST.get("data_nf") else None
         descricao = request.POST.get("descricao", "").strip()[:200]
-        if tipo == "projecao":
-            Lancamento.objects.create(
-                contrato=contrato, tipo=Lancamento.Tipo.PROJECAO, competencia=competencia,
-                descricao=descricao or "Projeção", valor_nf=valor,
-                descontos=numero(request.POST.get("descontos", "0")),
-                obs_descontos=request.POST.get("obs_descontos", "").strip()[:200])
-        elif tipo in ("faturado", "adiantamento"):
+        if tipo in ("faturado", "adiantamento"):
             empresa = EmpresaFaturadora.objects.filter(pk=request.POST.get("empresa") or 0,
                                                        organizacao=contrato.organizacao).first()
             bm = None
@@ -123,7 +120,7 @@ def lancar(request, contrato_pk):
     except (ValueError, TypeError, RegraViolada) as e:
         messages.error(request, str(e) or "Confira os valores.")
         return redirect(volta)
-    messages.success(request, "NF registrada." if tipo != "projecao" else "Projeção registrada.")
+    messages.success(request, "NF registrada.")
     return redirect(volta)
 
 
@@ -139,22 +136,6 @@ def cancelar_nf(request, pk):
         messages.success(request, "NF cancelada. O saldo do BM voltou para a previsão.")
     except RegraViolada as e:
         messages.error(request, str(e))
-    return redirect(f"/contratos/{contrato.pk}/?aba=faturamento")
-
-
-@login_required
-@require_POST
-def excluir(request, pk):
-    lanc = Lancamento.objects.filter(pk=pk).select_related("contrato").first()
-    if lanc is None:
-        raise Http404()
-    contrato = contrato_ou_404(request.user, lanc.contrato_id)
-    exigir(request.user, "lancar_faturamento")
-    if lanc.tipo != Lancamento.Tipo.PROJECAO:
-        messages.error(request, "Lançamento histórico de NF não se apaga; cancele a NF.")
-    else:
-        lanc.delete()
-        messages.success(request, "Projeção removida.")
     return redirect(f"/contratos/{contrato.pk}/?aba=faturamento")
 
 
@@ -208,3 +189,64 @@ def pendencias(request):
         "total_a_faturar": sum((p.saldo for k in ("aguardando_liberacao", "aguardando_nf", "parcial")
                                 for p in grupos[k]), 0),
         "total_a_receber": sum((nf.saldo_a_receber for nf in nfs), 0)})
+
+
+# --- Aba Planejamento do contrato (D42–D44) -----------------------------------------------------------------
+
+def _volta_planejamento(contrato):
+    return redirect(f"/contratos/{contrato.pk}/?aba=planejamento")
+
+
+@login_required
+@require_POST
+def planejamento_salvar(request, contrato_pk):
+    """Recebe a grade inteira de uma vez (JSON no campo "dados") e grava só os meses que mudaram."""
+    contrato = contrato_ou_404(request.user, contrato_pk)
+    exigir(request.user, "lancar_faturamento")
+    bruto = request.POST.get("dados", "{}")
+    try:
+        dados = json.loads(bruto)
+        valores = {formularios.competencia({"m": k}, "m"): numero(v) for k, v in (dados.get("valores") or {}).items()}
+        if None in valores:
+            raise ValueError("Mês inválido na grade.")
+        movimentos = [(formularios.competencia({"m": x["de"]}, "m"), formularios.competencia({"m": x["para"]}, "m"),
+                       numero(x["valor"])) for x in (dados.get("movimentos") or [])]
+        n = planejamento.salvar(contrato, request.user, valores, movimentos, dados.get("motivo", ""))
+    except (ValueError, TypeError, KeyError, RegraViolada) as e:
+        request.session[f"planejamento_{contrato.pk}"] = bruto  # a grade volta como o usuário deixou
+        messages.error(request, str(e) or "Confira os valores da grade.")
+        return _volta_planejamento(contrato)
+    request.session.pop(f"planejamento_{contrato.pk}", None)
+    if n:
+        messages.success(request, f"Planejamento salvo: {n} {'mês alterado' if n == 1 else 'meses alterados'}.")
+    else:
+        messages.info(request, "Nenhuma alteração para salvar.")
+    return _volta_planejamento(contrato)
+
+
+@login_required
+@require_POST
+def planejamento_baseline(request, contrato_pk):
+    contrato = contrato_ou_404(request.user, contrato_pk)
+    try:
+        v = painel.congelar_baseline(contrato, request.user, request.POST.get("motivo", ""))
+    except RegraViolada as e:
+        messages.error(request, str(e))
+    else:
+        messages.success(request, f"Baseline {v.nome} congelada. Ela passa a valer a partir do próximo mês.")
+    return _volta_planejamento(contrato)
+
+
+@login_required
+def planejamento_distribuir(request, contrato_pk):
+    """Partes iguais de um valor entre os meses marcados (sem gravar nada): a grade só preenche as células."""
+    contrato_ou_404(request.user, contrato_pk)
+    exigir(request.user, "lancar_faturamento")
+    try:
+        meses = [formularios.competencia({"m": m}, "m") for m in request.GET.getlist("mes")]
+        if None in meses:
+            raise ValueError("Mês inválido.")
+        partes = planejamento.distribuir(numero(request.GET.get("valor", "0")), meses)
+    except (ValueError, RegraViolada) as e:
+        return JsonResponse({"erro": str(e)}, status=400)
+    return JsonResponse({"partes": {f"{m:%Y-%m}": str(v) for m, v in partes.items()}})

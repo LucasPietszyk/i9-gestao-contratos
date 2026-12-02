@@ -136,3 +136,18 @@ class PainelExecutivo(TestCase):
     def test_desempenho_do_mes(self):
         self.assertEqual(c.desempenho(D("1000000"), D("850000")), (D("-150000.00"), D("-15.00"), D("85.00")))
         self.assertEqual(c.desempenho(D("0"), D("10"))[1:], (None, None))
+
+
+class PlanejamentoDoContrato(TestCase):
+    def test_distribuir_sem_perder_centavo(self):
+        self.assertEqual(c.distribuir(D("100"), 3), [D("33.33"), D("33.33"), D("33.34")])
+        self.assertEqual(c.distribuir(D("2000000"), 4), [D("500000.00")] * 4)
+        self.assertEqual(sum(c.distribuir(D("880259.17"), 7)), D("880259.17"))
+        self.assertEqual(c.distribuir(D("0.05"), 3), [D("0.02"), D("0.02"), D("0.01")])
+        with self.assertRaises(c.RegraViolada):
+            c.distribuir(D("10"), 0)
+
+    def test_proporcional(self):
+        # projeção de 1.000.000 com 250.000 de amortização passa a 1.200.000 → amortização 300.000
+        self.assertEqual(c.proporcional(D("250000"), D("1200000"), D("1000000")), D("300000.00"))
+        self.assertEqual(c.proporcional(D("10"), D("5"), D("0")), D("0.00"))

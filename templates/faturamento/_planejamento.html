@@ -1,0 +1,96 @@
+{% load formatos campos static %}
+{% if not ver_valores %}
+  <div class="painel vazio"><h2>Planejamento</h2><p>Seu perfil não tem acesso aos valores financeiros do contrato.</p></div>
+{% else %}{% with f=plan.financeiro %}
+<div class="cards plan-kpis">{# vigente, faturado, saldo e residual já estão no cabeçalho do contrato #}
+  <div class="card"><span>BM aprovado não faturado</span><b data-money>R$ {{ f.bm_aprovado_nao_faturado|brl0 }}</b></div>
+  <div class="card destaque"><span>Total programado {% ajuda "programado" %}</span><b data-money id="kpi-programado">R$ {{ f.programado|brl0 }}</b></div>
+  <div class="card"><span>Saldo sem programação</span><b data-money id="kpi-sem">R$ {{ f.sem_programacao|brl0 }}</b></div>
+  <div class="card"><span>Cobertura da programação</span><b id="kpi-cobertura">{{ f.pct_cobertura|pct }}</b></div>
+</div>
+<p class="plan-status cob-{{ f.status_cobertura }}" id="plan-status" role="status">
+  {% if f.status_cobertura == "integral" %}Todo o saldo a faturar está programado.
+  {% elif f.status_cobertura == "parcial" %}Existe saldo sem programação: <b data-money>R$ {{ f.sem_programacao|brl }}</b>.
+  {% elif f.status_cobertura == "sem_programacao" %}Nenhum valor do saldo está programado.
+  {% elif f.status_cobertura == "acima_do_saldo" %}O programado supera o saldo a faturar em <b data-money>R$ {{ f.sem_programacao|brl }}</b>.
+  {% else %}Não há saldo a faturar.{% endif %}
+</p>
+{% endwith %}
+
+<form method="post" action="{% url 'planejamento_salvar' c.pk %}" id="plan-form" class="painel plan-painel">{% csrf_token %}
+  <input type="hidden" name="dados" id="plan-dados">
+  <div class="panel-head"><div><h2>Programação do faturamento {% ajuda "planejamento" %}</h2>
+    <p class="mut">Projeção editável do mês atual em diante. BM aprovado e Faturado vêm dos BMs e das NFs. Cole valores do Excel direto na coluna Projeção (uma coluna de valores ou duas colunas: mês e valor).</p></div></div>
+  {% if pode.lancar_faturamento %}
+  <div class="plan-ferramentas">
+    <div class="form-linha"><label>Adicionar<input type="number" id="plan-n-meses" value="1" min="1" max="60" style="width:70px" aria-label="Quantos meses adicionar"></label>
+      <button type="button" class="btn" id="plan-add">+ meses ao final</button></div>
+    <div class="form-linha"><label>Distribuir (R$) {% ajuda "distribuir" %}<input id="plan-dist-valor" data-formato="moeda" style="width:150px" aria-label="Valor a distribuir"></label>
+      <button type="button" class="btn" id="plan-dist">entre os meses marcados</button></div>
+    <div class="form-linha"><label>Reprogramar de<select id="plan-de" aria-label="Mês de origem"></select></label>
+      <label>para<select id="plan-para" aria-label="Mês de destino"></select></label>
+      <label>R$<input id="plan-mov-valor" data-formato="moeda" style="width:150px" aria-label="Valor a reprogramar"></label>
+      <button type="button" class="btn" id="plan-mover">Reprogramar</button> {% ajuda "reprogramar" %}</div>
+  </div>
+  {% endif %}
+  <div class="tabela"><table class="compacta plan-grade" id="plan-grade">
+    <thead><tr><th>{% if pode.lancar_faturamento %}<input type="checkbox" id="plan-todos" aria-label="Marcar todos os meses editáveis">{% endif %}</th>
+      <th>Competência</th><th class="n">Baseline {% ajuda "baseline" %}</th><th class="n">Projeção atualizada {% ajuda "forecast" %}</th>
+      <th class="n">BM aprovado</th><th class="n">Faturado</th><th class="n">Desvio {% ajuda "desvio_planejamento" %}</th><th>Situação</th><th></th></tr></thead>
+    <tbody>{% for m in plan.meses %}
+      <tr data-mes="{{ m.chave }}" class="{% if not m.editavel %}plan-passado{% endif %}{% if m.chave == plan_dados.mes_atual %} plan-atual{% endif %}">
+        <td>{% if m.editavel and pode.lancar_faturamento %}<input type="checkbox" class="plan-marca" aria-label="Marcar {{ m.rotulo }}">{% endif %}</td>
+        <td>{{ m.rotulo }}</td>
+        <td class="n" data-money>{% if m.baseline is None %}—{% else %}{{ m.baseline|brl }}{% endif %}</td>
+        <td class="n">{% if m.editavel and pode.lancar_faturamento %}<input class="plan-valor" data-formato="moeda" value="{% if m.projecao %}{{ m.projecao|num_campo:2 }}{% endif %}" aria-label="Projeção de {{ m.rotulo }}">{% else %}<span class="plan-fixo" data-money>{{ m.projecao|brl }}</span>{% if m.a_reprogramar and not m.editavel %}<br><small class="mut" data-money>a reprogramar R$ {{ m.a_reprogramar|brl }}</small>{% endif %}{% endif %}</td>
+        <td class="n" data-money>{% if m.bm_aprovado %}{{ m.bm_aprovado|brl }}{% else %}—{% endif %}{% if m.bm_em_aprovacao %}<br><small class="mut">em aprovação {{ m.bm_em_aprovacao|brl }}</small>{% endif %}</td>
+        <td class="n" data-money>{% if m.faturado %}{{ m.faturado|brl }}{% else %}—{% endif %}</td>
+        <td class="n{% if m.desvio and m.desvio < 0 %} neg{% endif %}" data-money>{% if m.desvio is None %}—{% else %}{{ m.desvio|brl }}{% endif %}</td>
+        <td><span class="selo sp-{{ m.situacao }}">{{ m.situacao_texto }}</span></td>
+        <td>{% if m.editavel and pode.lancar_faturamento %}<button type="button" class="btn mini plan-zerar" title="Zerar a projeção deste mês">zerar</button>{% endif %}</td>
+      </tr>{% endfor %}</tbody>
+    <tfoot><tr><th></th><th>Total</th><th class="n" data-money>{% if plan.tem_baseline %}{{ plan.totais.baseline|brl }}{% else %}—{% endif %}</th>
+      <th class="n" data-money id="plan-total">{{ plan.totais.projecao|brl }}</th><th class="n" data-money>{{ plan.totais.bm_aprovado|brl }}</th>
+      <th class="n" data-money>{{ plan.totais.faturado|brl }}</th><th></th><th></th><th></th></tr></tfoot>
+  </table></div>
+  {% if pode.lancar_faturamento %}
+  <div class="plan-salvar form-linha">
+    <label>Motivo da alteração (opcional){% ajuda "motivo_reprogramacao" %}<input name="motivo" id="plan-motivo" maxlength="300" placeholder="ex.: atraso na entrega do material" style="width:340px"></label>
+    <span id="plan-sujo" class="plan-sujo" hidden role="status">Alterações não salvas</span>
+    <button class="btn p" id="plan-salvar">Salvar planejamento</button>
+  </div>
+  {% endif %}
+</form>
+
+<div class="painel">
+  <h2>Baseline {% ajuda "baseline" %}</h2>
+  {% if plan.baselines %}
+  <div class="tabela"><table class="compacta"><thead><tr><th>Versão</th><th>Congelada em</th><th>Por</th><th>Motivo</th></tr></thead><tbody>
+    {% for v in plan.baselines %}<tr><td><b>{{ v.nome }}</b>{% if forloop.first %} <span class="selo st-vigente">em vigor</span>{% endif %}</td><td>{{ v.criada_em|date:"d/m/Y H:i" }}</td>
+      <td>{% if v.criada_por %}{{ v.criada_por.get_full_name|default:v.criada_por.username }}{% else %}—{% endif %}</td><td>{{ v.motivo }}</td></tr>{% endfor %}
+  </tbody></table></div>
+  {% else %}<p class="mut">Este contrato ainda não tem baseline. Até ser congelada, o desvio dos meses encerrados é medido contra a projeção.</p>{% endif %}
+  {% if pode.congelar_baseline %}
+  <form method="post" action="{% url 'planejamento_baseline' c.pk %}" class="form-linha" style="margin-top:12px">{% csrf_token %}
+    <label>Motivo{% if plan.tem_baseline %} <span class="obrig">*</span>{% endif %}<input name="motivo" maxlength="300" style="width:340px"{% if plan.tem_baseline %} required placeholder="ex.: aditivo 02, novo cronograma"{% endif %}></label>
+    <button class="btn">{% if plan.tem_baseline %}Refazer baseline{% else %}Congelar baseline{% endif %}</button>
+  </form>
+  <p class="mut">Congela a programação salva como está agora. A nova baseline vale a partir do próximo mês; os meses anteriores continuam comparados com a baseline que estava em vigor.</p>
+  {% endif %}
+</div>
+
+<details class="painel"><summary><b>Histórico da programação</b> ({{ plan.historico|length }})</summary>
+  {% if plan.historico %}
+  <div class="tabela" style="margin-top:10px"><table class="compacta"><thead><tr><th>Data</th><th>Usuário</th><th>Competência</th><th class="n">Anterior</th><th class="n">Novo</th><th class="n">Diferença</th><th>Reprogramado</th><th>Motivo</th></tr></thead><tbody>
+    {% for h in plan.historico %}<tr><td>{{ h.criado_em|date:"d/m/Y H:i" }}</td><td>{% if h.usuario %}{{ h.usuario.get_full_name|default:h.usuario.username }}{% else %}—{% endif %}</td>
+      <td>{{ h.competencia|date:"m/Y" }}</td><td class="n" data-money>{{ h.valor_anterior|brl }}</td><td class="n" data-money>{{ h.valor_novo|brl }}</td>
+      <td class="n{% if h.diferenca < 0 %} neg{% endif %}" data-money>{{ h.diferenca|brl }}</td>
+      <td>{% if h.competencia_relacionada %}{% if h.papel == "origem" %}para{% else %}de{% endif %} {{ h.competencia_relacionada|date:"m/Y" }}{% else %}—{% endif %}</td><td>{{ h.motivo|default:"—" }}</td></tr>{% endfor %}
+  </tbody></table></div>
+  {% else %}<p class="mut">Nenhuma alteração registrada pela aba Planejamento.</p>{% endif %}
+</details>
+
+{{ plan_dados|json_script:"plan-dados-iniciais" }}
+<script>window.PLAN_URLS = {distribuir: "{% url 'planejamento_distribuir' c.pk %}"};</script>
+<script src="{% static 'js/planejamento.js' %}" defer></script>
+{% endif %}

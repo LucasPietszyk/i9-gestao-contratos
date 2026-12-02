@@ -4,11 +4,20 @@
 {% block conteudo %}
 <div class="cab">
   <div><h1>{{ c.codigo }} · {{ c.titulo }}</h1>
-    <p>{{ c.cliente }} · {% include "includes/status.html" with s=c.status rotulo=c.get_status_display %} · BM: {{ c.get_modelo_bm_display }}{% if c.pedido_compra %} · Pedido {{ c.pedido_compra }}{% endif %}</p></div>
+    <p>{{ c.cliente.razao_social }}{% if c.cliente.unidade %} · {{ c.cliente.unidade }}{% endif %}{% if c.projeto %} · {{ c.projeto }}{% endif %}{% if c.pedido_compra %} · Pedido {{ c.pedido_compra }}{% endif %}
+      · Responsável: {% if c.responsavel %}{{ c.responsavel.get_full_name|default:c.responsavel.username }}{% else %}não definido{% endif %}
+      · {% include "includes/status.html" with s=c.status rotulo=c.get_status_display %}</p></div>
   <div class="acoes">
     {% if pode.importar_eap %}<a class="btn" href="{% url 'importar_eap' c.pk %}">Importar planilha de itens</a>{% endif %}
     {% if pode.administrar or pode.editar_contrato %}<a class="btn" href="/admin/contratos/contrato/{{ c.pk }}/change/">Editar cadastro</a>{% endif %}
   </div>
+</div>
+<div class="kpis-contrato" aria-label="Indicadores do contrato">
+  <div><span>Valor vigente</span><b data-money>R$ {{ fin.vigente|brl0 }}</b></div>
+  <div><span>Medido acumulado</span><b data-money>R$ {{ fin.medido|brl0 }}</b><small>{{ fin.pct_medido|pct }}</small></div>
+  {% if ver_valores %}<div><span>Faturado acumulado</span><b data-money>R$ {{ fin.faturado|brl0 }}</b><small>{{ fin.pct_faturado|pct }} do próprio</small></div>
+  <div><span>Saldo a faturar {% ajuda "saldo_a_faturar" %}</span><b data-money>R$ {{ fin.saldo_a_faturar|brl0 }}</b></div>{% endif %}
+  <div><span>Residual a medir {% ajuda "residual_a_medir" %}</span><b data-money>R$ {{ fin.residual_a_medir|brl0 }}</b></div>
 </div>
 
 <nav class="abas">{% for k, t in abas %}<a href="?aba={{ k }}" class="{% if aba == k %}ativo{% endif %}">{{ t }}</a>{% endfor %}</nav>
@@ -67,6 +76,9 @@
     </section>
   </aside>
 </div>
+
+{% elif aba == "planejamento" %}
+  {% include "faturamento/_planejamento.html" %}
 
 {% elif aba == "itens" %}
   {% if pode.editar_contrato %}
@@ -141,19 +153,19 @@
     <tbody>{% for l in linhas_fat %}<tr><td>{{ l.competencia|date:"m/Y" }}</td><td><span class="parte o-{{ l.origem }}" style="border-right:0;border-left:3px solid var(--c);padding-left:6px">{{ l.rotulo }}</span></td>
       <td>{{ l.descricao }}{% if l.ref.obs_descontos %}<br><small class="mut">descontos: {{ l.ref.obs_descontos }}</small>{% endif %}{% if l.origem == "faturado" %}<br><small class="mut">{% if l.ref.numero %}NF {{ l.ref.numero }} · {% endif %}{{ l.ref.empresa.nome }}</small>{% endif %}</td>
       <td class="n">{{ l.faturamento|brl }}</td><td class="n">{{ l.recebimento|brl }}</td><td>{{ l.data_recebimento|date:"d/m/Y" }}{% if l.recebido %} ✓{% endif %}</td>
-      <td>{% if pode.lancar_faturamento and l.ref.tipo == "projecao" %}<form method="post" action="{% url 'excluir_lancamento' l.ref.pk %}">{% csrf_token %}<button class="btn mini perigo" title="Remover projeção">remover</button></form>{% endif %}
-        {% if pode.lancar_faturamento and l.origem == "faturado" %}<form method="post" action="{% url 'cancelar_nf' l.ref.pk %}" style="display:flex;gap:4px">{% csrf_token %}<input name="motivo" placeholder="motivo" required style="width:110px" aria-label="Motivo do cancelamento"><button class="btn mini perigo" title="Cancelar NF">cancelar NF</button></form>{% endif %}
+      <td>{% if pode.lancar_faturamento and l.origem == "faturado" %}<form method="post" action="{% url 'cancelar_nf' l.ref.pk %}" style="display:flex;gap:4px">{% csrf_token %}<input name="motivo" placeholder="motivo" required style="width:110px" aria-label="Motivo do cancelamento"><button class="btn mini perigo" title="Cancelar NF">cancelar NF</button></form>{% endif %}
         {% if pode.registrar_recebimento and l.origem == "faturado" and l.recebimento > 0 %}<form method="post" action="{% url 'receber_nf' l.ref.pk %}" style="display:flex;gap:4px;margin-top:4px">{% csrf_token %}<input type="date" name="data" value="{% now 'Y-m-d' %}" aria-label="Data do recebimento" style="width:130px"><input name="valor" data-formato="moeda" placeholder="{{ l.recebimento|num_campo }}" aria-label="Valor recebido (vazio = saldo)" style="width:110px"><button class="btn mini ok" title="Registrar recebimento (vazio = saldo inteiro)">receber</button></form>{% endif %}
         {% if pode.registrar_recebimento and l.origem == "recebido" %}<form method="post" action="{% url 'estornar_recebimento' l.ref.pk %}" style="display:flex;gap:4px">{% csrf_token %}<input name="motivo" placeholder="motivo" required style="width:110px" aria-label="Motivo do estorno"><button class="btn mini perigo">estornar</button></form>{% endif %}</td></tr>
-    {% empty %}<tr><td colspan="7" class="vazio">Nenhum faturamento ou projeção lançado.</td></tr>{% endfor %}</tbody>
+    {% empty %}<tr><td colspan="7" class="vazio">Nenhuma NF ou BM a faturar.</td></tr>{% endfor %}</tbody>
   </table></div>
+  <p class="mut">Projeções de faturamento: aba <a href="?aba=planejamento">Planejamento</a>.</p>
   {% if pode.lancar_faturamento %}
   <form class="painel" method="post" action="{% url 'lancar_faturamento' c.pk %}">{% csrf_token %}
-    <h2>Lançar</h2>
+    <h2>Registrar NF</h2>
     <div class="form-linha">
-      <label>Tipo<select name="tipo"><option value="projecao">Projeção</option><option value="faturado"{% if bm_pre %} selected{% endif %}>NF emitida</option><option value="adiantamento">NF de adiantamento</option></select></label>
+      <label>Tipo<select name="tipo"><option value="faturado">NF emitida</option><option value="adiantamento">NF de adiantamento</option></select></label>
       <label>Empresa (NF)<select name="empresa">{% for e in empresas_nf %}<option value="{{ e.pk }}">{{ e.nome }}</option>{% endfor %}</select></label>
-      {% campo_competencia "competencia" bm_pre.competencia "Competência" "Mês de faturamento da NF ou da projeção." %}
+      {% campo_competencia "competencia" bm_pre.competencia "Competência" "Mês de faturamento da NF." %}
       <label>Descrição<input name="descricao" placeholder="ex.: Montagem 30%" style="width:220px"></label>
       <label>Valor da NF (R$)<input class="med" name="valor_nf" data-formato="moeda" inputmode="decimal" required style="width:130px"{% if bm_pre_saldo %} value="{{ bm_pre_saldo|num_campo }}"{% endif %}></label>
       <label>Descontos no recebimento (R$)<input class="med" name="descontos" data-formato="moeda" inputmode="decimal" value="0" style="width:130px"></label>
@@ -161,7 +173,7 @@
       <label>BM desta NF<select name="bm"><option value="">—</option>{% for b, saldo in bms_a_faturar %}<option value="{{ b.pk }}"{% if bm_pre and b.pk == bm_pre.pk %} selected{% endif %}>{{ b.rotulo }} · {{ b.competencia|date:"m/Y" }} · a faturar R$ {{ saldo|brl }}</option>{% endfor %}</select></label>
       <label>Nº NF<input name="numero_nf" style="width:90px"></label>
       <label>Data NF<input type="date" name="data_nf"></label>
-      <button class="btn p">Lançar</button>
+      <button class="btn p">Registrar NF</button>
     </div>
     <p class="mut" style="margin-bottom:0">NF de BM: só BM liberado, até o valor a faturar da empresa. Faturamento parcial é permitido; o saldo continua na previsão. Cancelar a NF devolve o valor ao saldo do BM.</p>
   </form>

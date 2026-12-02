@@ -297,3 +297,24 @@ def desempenho(projetado, realizado):
     projetado, realizado = dinheiro(projetado or 0), dinheiro(realizado or 0)
     desvio = realizado - projetado
     return desvio, percentual(desvio, projetado), percentual(realizado, projetado)
+
+
+# --- Planejamento do contrato (D44) ---------------------------------------------------------------------------
+
+def distribuir(valor, partes: int) -> list[Decimal]:
+    """Divide um valor em partes iguais, em centavos; a sobra do arredondamento vai para a última parte.
+    A soma das partes é sempre igual ao valor (nada se perde nem se cria)."""
+    valor, partes = dinheiro(valor), int(partes)
+    if partes <= 0:
+        raise RegraViolada("Escolha ao menos um mês para distribuir.")
+    parte = (valor / partes).quantize(CENTAVO, rounding=ROUND_HALF_UP)
+    if abs(parte) * (partes - 1) > abs(valor):  # arredondamento para cima não pode passar do total
+        parte = (valor / partes).quantize(CENTAVO, rounding="ROUND_DOWN")
+    return [parte] * (partes - 1) + [valor - parte * (partes - 1)]
+
+
+def proporcional(valor, novo_total, antigo_total) -> Decimal:
+    """Reajusta um valor associado (ex.: descontos de uma projeção) quando o total muda de antigo para novo."""
+    if not antigo_total:
+        return ZERO
+    return dinheiro(d(valor) * d(novo_total) / d(antigo_total))

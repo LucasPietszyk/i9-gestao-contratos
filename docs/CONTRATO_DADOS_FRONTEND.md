@@ -90,5 +90,31 @@ Na visão `recebimento`, as séries usam o mês previsto de recebimento e o valo
 ## Versões congeladas
 
 `Admin › Versões da previsão › Adicionar`: congela a previsão atual (nome, motivo, baseline sim/não). Só uma
-baseline por organização; versões nunca mudam. Revisões novas (R03, R04…) passam a ser o "projetado" dos meses
+baseline da carteira; versões nunca mudam. Revisões novas (R03, R04…) passam a ser o "projetado" dos meses
 que começarem depois delas.
+
+Baseline por contrato (D42): aba Planejamento › Congelar baseline (Diretoria). B0, B1… valem a partir do mês
+seguinte. Em `performance[]`, `baseline` de cada mês soma a baseline de cada contrato em vigor no início do mês
+(sem baseline própria: a da carteira); `projetado` usa a versão mais recente congelada antes do mês, da carteira
+ou do contrato. `performance_baseline` traz o nome (ex.: "R02 – baseline de implantação" ou "B1").
+
+## Aba Planejamento do contrato (`painel.planejamento_do_contrato`)
+
+`financeiro` (mesmos campos de `contratos[]`), `meses[]`, `totais`, `tem_baseline`, `baselines[]`, `historico[]`,
+`fixo_programado`, `mes_atual`. Cada item de `meses[]`:
+
+| campo | significado |
+| --- | --- |
+| `chave`, `rotulo`, `editavel` | "2026-12", "Dez/26"; editável do mês atual em diante |
+| `baseline` | baseline do contrato em vigor no mês (None sem baseline) |
+| `projecao` | soma das projeções do mês (único valor editável) |
+| `bm_aprovado` | BM aprovado no mês de faturamento: parte com NF no mês da NF + saldo sem NF no mês previsto |
+| `bm_em_aprovacao`, `faturado` | da previsão; faturado = NFs emitidas do mês |
+| `desvio` | só mês encerrado: faturado − baseline (sem baseline: − projeção); None no atual e futuros |
+| `a_reprogramar` | projeção de mês encerrado não coberta por BM |
+| `cobertura_bm` | quanto o BM do mês abate a projeção (para a prévia de cobertura no navegador) |
+| `situacao`, `situacao_texto` | faturado, parcial, bm_aprovado, bm_em_aprovacao, nao_realizado, projetado, vazio |
+
+A grade (`static/js/planejamento.js`) só mostra prévia de soma e cobertura; grava tudo de uma vez em
+`POST /faturamento/planejamento/<contrato>/salvar/` (`dados` = JSON `{valores: {"AAAA-MM": "valor"}, movimentos:
+[{de, para, valor}], motivo}`) e divide valores por `GET …/distribuir/?valor=&mes=AAAA-MM`.

@@ -2,6 +2,7 @@
 from datetime import date
 from decimal import Decimal as D
 
+from django.core.exceptions import PermissionDenied
 from django.test import TestCase
 
 from dominio import calculos as calc
@@ -97,14 +98,19 @@ class Previsao(TestCase):
         self.client.force_login(self.financeiro)
         self.assertEqual(self.client.get("/faturamento/").status_code, 200)
         self.assertEqual(self.client.get("/faturamento/?visao=recebimento&inicio=2026-11&meses=6").status_code, 200)
-        r = self.client.post(f"/faturamento/lancar/{self.contrato.pk}/",
-                             {"tipo": "projecao", "competencia": "2027-01", "valor_nf": "1.200.000,00",
-                              "descontos": "0", "descricao": "Montagem"})
+        # projeção não entra mais pelo "Lançar" da aba Faturamento (D44): só pela aba Planejamento
+        self.client.post(f"/faturamento/lancar/{self.contrato.pk}/",
+                         {"tipo": "projecao", "competencia": "2027-01", "valor_nf": "1.200.000,00"})
+        self.assertFalse(Lancamento.objects.filter(contrato=self.contrato, tipo="projecao").exists())
+        r = self.client.post(f"/faturamento/planejamento/{self.contrato.pk}/salvar/",
+                             {"dados": '{"valores": {"2030-01": "1200000.00"}, "motivo": "Montagem"}'})
         self.assertEqual(r.status_code, 302)
-        lanc = Lancamento.objects.get(descricao="Montagem")
-        self.assertEqual(lanc.valor_nf, D("1200000.00"))
+        lanc = Lancamento.objects.get(contrato=self.contrato, tipo="projecao")
+        self.assertEqual((lanc.valor_nf, lanc.competencia), (D("1200000.00"), date(2030, 1, 1)))
         self.assertEqual(self.client.get(f"/contratos/{self.contrato.pk}/?aba=faturamento").status_code, 200)
-        self.client.post(f"/faturamento/excluir/{lanc.pk}/")
+        self.assertEqual(self.client.get(f"/contratos/{self.contrato.pk}/?aba=planejamento").status_code, 200)
+        self.client.post(f"/faturamento/planejamento/{self.contrato.pk}/salvar/",
+                         {"dados": '{"valores": {"2030-01": "0"}}'})
         self.assertFalse(Lancamento.objects.filter(pk=lanc.pk).exists())
         self.client.force_login(self.pcp)
         self.assertEqual(self.client.get("/faturamento/").status_code, 403)
@@ -381,3 +387,122 @@ class FluxoBMFaturamentoRecebimento(TestCase):
         from django.core.exceptions import PermissionDenied
         with self.assertRaises(PermissionDenied):
             notas.definir_data_prevista(a, self.pcp, None)
+
+
+class PlanejamentoNoContrato(TestCase):
+    """Aba Planejamento (D42–D44): grade, histórico, reprogramação e baseline por contrato."""
+
+    def setUp(self):
+        montar(self)
+        self.hoje = date(2026, 12, 1)
+
+    def _proj(self):
+        return {l.competencia: l.valor_nf for l in Lancamento.objects.filter(contrato=self.contrato, tipo="projecao")}
+
+    def test_grade_grava_so_o_que_mudou_com_historico(self):
+        from faturamento import planejamento
+        from faturamento.models import AlteracaoProjecao
+        dez, jan, fev = date(2026, 12, 1), date(2027, 1, 1), date(2027, 2, 1)
+        n = planejamento.salvar(self.contrato, self.gestor, {dez: D("2000000"), jan: D("1600000")}, hoje=self.hoje)
+        self.assertEqual(n, 2)
+        self.assertEqual(self._proj(), {dez: D("2000000.00"), jan: D("1600000.00")})
+        self.assertEqual(Lancamento.objects.get(competencia=dez).bloco, self.bloco)  # empresa principal
+        # mesma grade de novo: nada muda, nada vai para o histórico
+        self.assertEqual(planejamento.salvar(self.contrato, self.gestor, {dez: D("2000000")}, hoje=self.hoje), 0)
+        # reprogramar 400 mil de dez para fev, com motivo
+        planejamento.salvar(self.contrato, self.gestor, {dez: D("1600000"), fev: D("400000")},
+                            movimentos=[(dez, fev, D("400000"))], motivo="atraso do material", hoje=self.hoje)
+        self.assertEqual(self._proj(), {dez: D("1600000.00"), jan: D("1600000.00"), fev: D("400000.00")})
+        h = {a.competencia: a for a in AlteracaoProjecao.objects.filter(contrato=self.contrato, motivo="atraso do material")}
+        self.assertEqual((h[dez].valor_anterior, h[dez].valor_novo, h[dez].competencia_relacionada, h[dez].papel),
+                         (D("2000000.00"), D("1600000.00"), fev, "origem"))
+        self.assertEqual((h[fev].valor_anterior, h[fev].valor_novo, h[fev].competencia_relacionada, h[fev].papel),
+                         (D("0.00"), D("400000.00"), dez, "destino"))
+        self.assertEqual(h[dez].usuario, self.gestor)
+        with self.assertRaises(Exception):
+            h[dez].delete()  # histórico só aceita inserção
+        # zerar remove a projeção do mês
+        planejamento.salvar(self.contrato, self.gestor, {fev: D("0")}, hoje=self.hoje)
+        self.assertNotIn(fev, self._proj())
+
+    def test_regras_da_grade(self):
+        from faturamento import planejamento
+        nov, dez = date(2026, 11, 1), date(2026, 12, 1)
+        Lancamento.objects.create(contrato=self.contrato, tipo="projecao", competencia=nov, descricao="nov",
+                                  valor_nf=D("1000000"), descontos=D("250000"), bloco=self.bloco)
+        with self.assertRaises(RegraViolada):  # mês encerrado não recebe valor novo
+            planejamento.salvar(self.contrato, self.gestor, {nov: D("1200000")}, hoje=self.hoje)
+        with self.assertRaises(RegraViolada):
+            planejamento.salvar(self.contrato, self.gestor, {dez: D("-1")}, hoje=self.hoje)
+        with self.assertRaises(PermissionDenied):
+            planejamento.salvar(self.contrato, self.pcp, {dez: D("1")}, hoje=self.hoje)
+        # o não realizado de novembro pode ir para frente; os descontos acompanham a proporção
+        planejamento.salvar(self.contrato, self.gestor, {nov: D("600000"), dez: D("400000")},
+                            movimentos=[(nov, dez, D("400000"))], hoje=self.hoje)
+        l = Lancamento.objects.get(competencia=nov)
+        self.assertEqual((l.valor_nf, l.descontos), (D("600000.00"), D("150000.00")))
+        self.assertEqual(planejamento.distribuir(D("100"), [date(2027, 1, 1), dez, date(2027, 2, 1)]),
+                         {dez: D("33.33"), date(2027, 1, 1): D("33.33"), date(2027, 2, 1): D("33.34")})
+
+    def test_baseline_por_contrato_pode_ser_refeita_e_vale_do_mes_seguinte(self):
+        from django.utils import timezone
+        from faturamento import painel, planejamento
+        from faturamento.models import PrevisaoVersao
+        jan, fev = date(2027, 1, 1), date(2027, 2, 1)
+        planejamento.salvar(self.contrato, self.gestor, {jan: D("1000000"), fev: D("500000")}, hoje=self.hoje)
+        with self.assertRaises(PermissionDenied):  # só a Diretoria congela (D42)
+            painel.congelar_baseline(self.contrato, self.gestor)
+        b0 = painel.congelar_baseline(self.contrato, self.diretoria)
+        self.assertEqual((b0.nome, b0.baseline, b0.contrato), ("B0", True, self.contrato))
+        PrevisaoVersao.objects.filter(pk=b0.pk).update(criada_em=timezone.make_aware(timezone.datetime(2026, 12, 15)))
+        planejamento.salvar(self.contrato, self.gestor, {jan: D("700000"), fev: D("800000")}, hoje=self.hoje)
+        with self.assertRaises(RegraViolada):  # refazer exige motivo
+            painel.congelar_baseline(self.contrato, self.diretoria)
+        b1 = painel.congelar_baseline(self.contrato, self.diretoria, "aditivo 01")
+        PrevisaoVersao.objects.filter(pk=b1.pk).update(criada_em=timezone.make_aware(timezone.datetime(2027, 1, 20)))
+        d = {m.mes: m for m in painel.desempenho([self.contrato], [jan, fev], hoje=date(2027, 2, 1)).meses}
+        self.assertEqual(d[jan].baseline, D("1000000.00"))  # janeiro continua contra a B0
+        self.assertEqual(d[fev].baseline, D("800000.00"))   # fevereiro já usa a B1
+        self.assertIsNone(d[fev].desvio)                     # mês em andamento: sem desvio
+        # grade: baseline por mês e nenhum desvio em mês futuro
+        plan = painel.planejamento_do_contrato(self.contrato, hoje=self.hoje)
+        linhas = {m["mes"]: m for m in plan["meses"]}
+        self.assertTrue(plan["tem_baseline"])
+        self.assertEqual(linhas[jan]["projecao"], D("700000.00"))
+        self.assertTrue(all(m["desvio"] is None for m in plan["meses"] if m["mes"] >= self.hoje))
+        self.assertEqual([v.nome for v in plan["baselines"]], ["B1", "B0"])
+
+    def test_grade_nao_duplica_bm_nem_nf(self):
+        from faturamento import painel, planejamento
+        b = bm.criar_bm(self.contrato, date(2026, 12, 1), self.pcp)
+        bm.salvar_avanco(b, {self.itens["1.1"].pk: 50}, self.pcp)
+        bm.transicionar(b, "enviar_revisao", self.pcp)
+        bm.transicionar(b, "enviar_cliente", self.gestor)
+        b = bm.transicionar(b, "aprovar", self.gestor)[0]
+        planejamento.salvar(self.contrato, self.gestor, {date(2026, 12, 1): b.liquido + D("100000")}, hoje=self.hoje)
+        plan = painel.planejamento_do_contrato(self.contrato, hoje=self.hoje)
+        dez = next(m for m in plan["meses"] if m["mes"] == date(2026, 12, 1))
+        self.assertEqual((dez["bm_aprovado"], dez["situacao"]), (b.liquido, "bm_aprovado"))
+        # programado = BM + só a sobra da projeção (a parte coberta pelo BM não conta duas vezes)
+        self.assertEqual(plan["financeiro"].programado, b.liquido + D("100000.00"))
+
+    def test_telas_e_permissoes(self):
+        self.client.force_login(self.gestor)
+        r = self.client.get(f"/contratos/{self.contrato.pk}/?aba=planejamento")
+        self.assertContains(r, "Programação do faturamento")
+        self.assertNotContains(r, "Congelar baseline")  # gestor não congela
+        r = self.client.get(f"/faturamento/planejamento/{self.contrato.pk}/distribuir/?valor=100&mes=2027-01&mes=2027-02")
+        self.assertEqual(r.json()["partes"], {"2027-01": "50.00", "2027-02": "50.00"})
+        r = self.client.post(f"/faturamento/planejamento/{self.contrato.pk}/salvar/",
+                             {"dados": '{"valores": {"2020-01": "10"}}'})  # mês encerrado: erro e grade preservada
+        self.assertEqual(self.client.session.get(f"planejamento_{self.contrato.pk}"), '{"valores": {"2020-01": "10"}}')
+        self.client.force_login(self.diretoria)
+        self.assertContains(self.client.get(f"/contratos/{self.contrato.pk}/?aba=planejamento"), "Congelar baseline")
+        self.client.force_login(self.obra)  # sem acesso a valores: nem tela nem gravação
+        self.assertContains(self.client.get(f"/contratos/{self.contrato.pk}/?aba=planejamento"),
+                            "não tem acesso aos valores")
+        r = self.client.post(f"/faturamento/planejamento/{self.contrato.pk}/salvar/",
+                             {"dados": '{"valores": {"2030-01": "10"}}'})
+        self.assertEqual(r.status_code, 403)
+        self.client.force_login(self.intruso)  # gestor de outro contrato
+        self.assertEqual(self.client.get(f"/contratos/{self.contrato.pk}/?aba=planejamento").status_code, 404)

@@ -22,4 +22,15 @@ GLOSSARIO = {
     "revisao_bm": "Cada devolução do cliente ou reabertura gera uma nova revisão (R01, R02…). As anteriores "
                   "ficam guardadas para consulta e não contam na previsão.",
     "pendencias": "BMs aprovados ainda não faturados por completo e NFs com valor a receber.",
+    "planejamento": "Quanto se espera faturar em cada mês. Edite a coluna Projeção do mês atual em diante; "
+                    "BM aprovado e Faturado vêm dos BMs e das NFs e não se digitam aqui. Tudo é gravado ao salvar.",
+    "programado": "BM aprovado ainda sem NF + BM em aprovação + projeções do mês atual em diante (a parte já "
+                  "coberta pelo BM do mês não conta duas vezes).",
+    "desvio_planejamento": "Só para meses encerrados: faturado − baseline (sem baseline, faturado − projeção). "
+                           "Mês atual e futuros não têm desvio.",
+    "motivo_reprogramacao": "Opcional. Fica no histórico junto com a data, o usuário e os valores anterior e novo.",
+    "distribuir": "Divide o valor em partes iguais entre os meses marcados e soma ao que já está programado. "
+                  "Vazio: distribui o saldo sem programação.",
+    "reprogramar": "Move valor de um mês para outro (inclusive o não realizado de meses passados). "
+                   "O histórico registra a origem e o destino.",
 }

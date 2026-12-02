@@ -43,7 +43,15 @@ Hipóteses adotadas para não bloquear o protótipo (PRD, seção de premissas).
 | D38 | "Reabrir para revisão" (estorno de BM aprovado ainda sem NF) gera nova revisão R01, R02…; a anterior fica guardada e sai da previsão e das pendências; BM com NF exige cancelar a NF antes | Testes de uso, item 6 | Lucas |
 | D39 | Competência em seletores de mês e ano (Safari); separador de milhar automático desligado, exibição só pelos filtros brl/num/pct; máscara de valores no navegador sem cálculo | Testes de uso, itens 1 e 4 (BUG-001) | Lucas |
 | D40 | Ajuda contextual centralizada em `core/glossario.py` e `{% ajuda "chave" %}` | Testes de uso, item 3 | Lucas |
-| D41 | Amortização configurável por contrato: no faturamento (NF líquida; entrada com NF) ou no pagamento (NF cheia, desconto no recebimento; entrada com seguro garantia). Critério: regra por contrato + ajuste manual por BM | Lucas (a implementar na entrega 3) | Lucas |
+| D41 | Amortização configurável por contrato: no faturamento (NF líquida; entrada com NF) ou no pagamento (NF cheia, desconto no recebimento; entrada com seguro garantia). Critério: regra por contrato + ajuste manual por BM | Lucas (a implementar na entrega 4) | Lucas |
+| D42 | Baseline por contrato (B0, B1…), congelada pela Diretoria; pode ser refeita, com motivo obrigatório. Vale a partir do mês seguinte; meses anteriores continuam contra a baseline em vigor na época. Consolidado = soma das baselines. A baseline da carteira (R02) foi copiada como B0 de cada contrato, com os mesmos números | Evolução UX, itens 3.3 e decisão 1: "desde que possa mudar, contrato longo pode ter alteração" | Lucas |
+| D43 | Motivo opcional ao alterar a projeção (variação é natural); o histórico registra sempre data, usuário, mês, valor anterior e novo e, na reprogramação, o mês de origem/destino | Decisão 2 | Lucas |
+| D44 | Projeção editada só na aba Planejamento do contrato (grade, gravação em lote); mês encerrado não recebe valor novo, só reprograma o não realizado para frente; BM aprovado e faturado vêm dos módulos e ficam travados; a aba Faturamento só registra NF e recebimento | Itens 3.1–3.4; "não criar dois locais de lançamento" | Lucas |
+| D45 | Condição de pagamento estruturada por contrato: parcelas (% e dias; prazo único = 1 parcela de 100%) e impostos retidos (nome e %), sem padrão | Decisão 3 (entrega 4) | Lucas |
+| D46 | Pendência de BM não elaborado só quando vira o mês sem o BM da competência anterior (cada projeto tem sua data de corte). Demais: BM aprovado sem NF há mais de 10 dias e recebimento vencido = prioridade alta; seguro garantia 30 dias; término do contrato 60 dias | Decisão 4 (entrega 6) | Lucas |
+| D47 | Previsão de faturamento, de recebimento e Realizado × Projetado são painéis só de leitura; valores tratados na aba do contrato | Decisão 5 | Lucas |
+| D48 | Segmento no cadastro do cliente (lista editável), para filtros | Decisão 6 (entrega 5) | Lucas |
+| D49 | Divisão de trabalho: Claude entrega regra e tela funcional na identidade atual; o ChatGPT faz o acabamento visual depois, entrega a entrega, sobre a mesma versão | Decisão 7 | Lucas |
 | D28 | Impostos sobre faturamento e receita líquida ficam para a fase C, com alíquotas por empresa e por vigência (reforma tributária: CBS/IBS) | Lucas vai confirmar com o Fiscal | Lucas |
 
 ## Fora do escopo desta entrega
