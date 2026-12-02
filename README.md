@@ -30,6 +30,24 @@ Sem `DJANGO_DEBUG=1` o app entende que está em produção e só inicia com `DJA
 Usuários de demonstração (senha `demo1234`): `diretoria`, `gestor`, `pcp`, `obra`, `comercial`, `financeiro`, `suprimentos`.
 Entre com perfis diferentes para ver o que cada um enxerga (ex.: `financeiro` não vê margem).
 
+
+## Rodar no VS Code (Mac)
+
+Terminal do VS Code, na pasta do repositório:
+
+```bash
+source .venv/bin/activate            # ou: python3 -m venv .venv && source .venv/bin/activate
+pip install -r requirements.txt
+export DJANGO_DEBUG=1
+# base real (fica FORA do repositório, na pasta dados-superapp):
+export DATABASE_URL="sqlite:////Users/<usuario>/Documents/Projetos IA/dados-superapp/db_real.sqlite3"
+python manage.py migrar_com_backup   # copia o banco para dados-superapp/backups antes de migrar
+python manage.py runserver 8000      # http://127.0.0.1:8000
+```
+
+Sem `DATABASE_URL`, o app usa `db.sqlite3` da própria pasta (para dados fictícios: `python manage.py seed_demo`).
+Os atalhos `iniciar_teste.command` (base real) e `iniciar_demo.command` (fictícios, porta 8003) fazem tudo isso com dois cliques.
+
 ## Testes
 
 ```bash

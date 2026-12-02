@@ -42,7 +42,12 @@ if ! cmp -s requirements.txt .venv/requirements.instalado; then
 fi
 echo "Usando $(.venv/bin/python --version)"
 export DJANGO_DEBUG=1
-DADOS="$(cd .. && pwd)/dados-superapp"
+# dados reais ficam FORA do repositório: SUPERAPP_DADOS, ou a pasta dados-superapp ao lado (ou um nível acima)
+DADOS="${SUPERAPP_DADOS:-}"
+for d in "$(cd .. && pwd)/dados-superapp" "$(cd ../.. && pwd)/dados-superapp"; do
+  [ -z "$DADOS" ] && [ -d "$d" ] && DADOS="$d"
+done
+[ -z "$DADOS" ] && DADOS="$(cd .. && pwd)/dados-superapp"
 export DATABASE_URL="sqlite:///$DADOS/db_real.sqlite3"
 .venv/bin/python manage.py migrar_com_backup
 .venv/bin/python manage.py importar_base_real "$DADOS/base_real.json"
