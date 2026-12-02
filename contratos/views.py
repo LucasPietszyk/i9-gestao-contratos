@@ -88,6 +88,8 @@ def detalhe(request, pk):
         ctx["bms_a_faturar"] = [(b, sum((s.saldo for s in notas.saldos_do_bm(b)), Decimal("0")))
                                 for b in contrato.bms.filter(status=BM.Status.LIBERADO).order_by("-numero")]
         ctx["bms_a_faturar"] = [(b, saldo) for b, saldo in ctx["bms_a_faturar"] if saldo > 0]
+        pre = next(((b, saldo) for b, saldo in ctx["bms_a_faturar"] if str(b.pk) == request.GET.get("bm")), None)
+        ctx["bm_pre"], ctx["bm_pre_saldo"] = pre if pre else (None, None)  # vindo das pendências (item 5.3)
         ctx["empresas_nf"] = list({b.empresa_id: b.empresa for b in contrato.blocos.select_related("empresa")
                                    .filter(tipo="proprio").exclude(empresa=None).order_by("ordem")}.values())
         ctx["tot_fat"] = {

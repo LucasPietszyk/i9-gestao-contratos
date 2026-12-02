@@ -1,0 +1,9 @@
+{% load formatos campos %}<div class="tabela"><table class="compacta">
+        <thead><tr><th>Empresa</th><th class="n">A faturar (R$){% ajuda "a_faturar_bm" %}</th><th>Nº NF</th><th>Data de emissão</th><th>Valor da NF (R$)</th><th>Descontos no recebimento (R$){% ajuda "descontos_recebimento" %}</th><th>Motivo dos descontos</th></tr></thead>
+        <tbody>{% for s in saldos_nf %}{% if s.saldo > 0 %}<tr><td>{{ s.empresa.nome|default:s.bloco.nome }}</td><td class="n">{{ s.saldo|brl }}</td>
+          <td><input form="{{ form_id }}" name="nf{{ s.bloco.pk }}_numero" style="width:90px" aria-label="Número da NF, {{ s.empresa.nome }}"></td>
+          <td><input form="{{ form_id }}" type="date" name="nf{{ s.bloco.pk }}_data" aria-label="Data da NF"></td>
+          <td><input form="{{ form_id }}" class="med" name="nf{{ s.bloco.pk }}_valor" data-formato="moeda" inputmode="decimal" placeholder="{{ s.saldo|num_campo }}" style="width:130px" aria-label="Valor da NF"></td>
+          <td><input form="{{ form_id }}" class="med" name="nf{{ s.bloco.pk }}_descontos" data-formato="moeda" inputmode="decimal" placeholder="0" style="width:120px" aria-label="Descontos no recebimento"></td>
+          <td><input form="{{ form_id }}" name="nf{{ s.bloco.pk }}_obs" placeholder="impostos retidos, retenção" style="width:180px"></td></tr>{% endif %}{% endfor %}</tbody>
+      </table></div>

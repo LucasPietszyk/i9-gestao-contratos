@@ -31,6 +31,9 @@ class BM(Auditado):
     status = models.CharField(max_length=10, choices=Status.choices, default=Status.RASCUNHO)
     desconto_direto = models.DecimalField("desconto direto (notas de terceiros)", default=0, **DINHEIRO)
     observacoes = models.TextField("observações", blank=True)
+    data_prevista_faturamento = models.DateField(
+        "data prevista da NF", null=True, blank=True,
+        help_text="Vazio: dia padrão de emissão no mês da competência. Ajustável pelo financeiro (D36).")
     historico = models.CharField("rótulo de histórico importado", max_length=60, blank=True,
                                  help_text="Ex.: BM01 a BM10 (consolidado). Vazio nos BMs feitos no app.")
     versao = models.PositiveIntegerField(default=0, help_text="Controle de edição simultânea.")

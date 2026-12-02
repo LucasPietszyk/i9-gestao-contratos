@@ -37,6 +37,13 @@ Hipóteses adotadas para não bloquear o protótipo (PRD, seção de premissas).
 | D32 | Painel de faturamento em base única (valor da NF própria). FD previsto = FD realizado + `fd_saldo_a_realizar` informado no contrato (vazio: itens diretos da EAP). Josapar: saldo de FD 2.245.755,40 (BM11) | A EAP marcava 6,5 mi como FD; o real é 3,1 mi e a R02 bate ao centavo com ele | Lucas (pendente de confirmação) |
 | D33 | Versões da previsão congeladas e imutáveis; uma baseline por organização; primeira baseline: "R02 – baseline de implantação" | Preservar o planejado; mesmo nome da planilha | Lucas (pendente de confirmação) |
 | D34 | Realizado × Projetado: projetado do mês = versão vigente no início do mês; desvio e atingimento só em mês encerrado; futuro sem desvio; recebimento realizado ausente enquanto não houver baixa | Pedido do Lucas (módulo Realizado × Projetado) | Lucas |
+| D35 | Recebimento efetivo por NF: baixa parcial permitida, limitada ao saldo (NF − descontos − recebido); correção só por estorno com motivo; NF com recebimento não se cancela. Permissão: diretoria e financeiro | Testes de uso, itens 5 e 7 (substitui "só previsão" da D29) | Lucas |
+| D36 | Data prevista da NF por BM (opcional): move o BM na previsão de faturamento e recebimento; ajustável por quem lança faturamento | Testes de uso, item 5.2 | Lucas |
+| D37 | Tela de pendências de faturamento: aprovado aguardando liberação, liberado aguardando NF, parcial, faturado e NFs a receber; NF registrada na página do BM com os valores do BM | Testes de uso, item 5.3 | Lucas |
+| D38 | "Reabrir para revisão" (estorno de BM aprovado ainda sem NF) gera nova revisão R01, R02…; a anterior fica guardada e sai da previsão e das pendências; BM com NF exige cancelar a NF antes | Testes de uso, item 6 | Lucas |
+| D39 | Competência em seletores de mês e ano (Safari); separador de milhar automático desligado, exibição só pelos filtros brl/num/pct; máscara de valores no navegador sem cálculo | Testes de uso, itens 1 e 4 (BUG-001) | Lucas |
+| D40 | Ajuda contextual centralizada em `core/glossario.py` e `{% ajuda "chave" %}` | Testes de uso, item 3 | Lucas |
+| D41 | Amortização configurável por contrato: no faturamento (NF líquida; entrada com NF) ou no pagamento (NF cheia, desconto no recebimento; entrada com seguro garantia). Critério: regra por contrato + ajuste manual por BM | Lucas (a implementar na entrega 3) | Lucas |
 | D28 | Impostos sobre faturamento e receita líquida ficam para a fase C, com alíquotas por empresa e por vigência (reforma tributária: CBS/IBS) | Lucas vai confirmar com o Fiscal | Lucas |
 
 ## Fora do escopo desta entrega

@@ -51,5 +51,7 @@ líquido da NF      = medição − desconto direto − retenção − amortiza�
 | PrevisaoVersao | organização, nome, baseline, motivo, criada por/em | imutável; uma baseline por organização |
 | PrevisaoVersaoLinha | versão, contrato, origem, competência, mês de recebimento, faturamento, recebimento | imutável |
 | Contrato.fd_saldo_a_realizar | R$ ou vazio | FD previsto = realizado + este saldo (D32) |
+| Recebimento | NF, data, valor, observação, status (válido/estornado), motivo do estorno | Σ válidos ≤ NF − descontos; nunca apagado (D35) |
+| BM.data_prevista_faturamento | data ou vazio | move o BM na previsão (D36) |
 
 Painel e contrato de dados com o frontend: `docs/CONTRATO_DADOS_FRONTEND.md`.

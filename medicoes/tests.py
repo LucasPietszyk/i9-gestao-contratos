@@ -363,3 +363,55 @@ class CompetenciaEmQualquerNavegador(TestCase):
         html = self.client.get(f"/contratos/{self.contrato.pk}/?aba=bm").content.decode()
         self.assertNotIn('name="competencia_mes"', html)  # com BM aberto o formulário nem aparece
         self.assertIn("em andamento", html)
+
+
+class RevisaoDeBM(TestCase):
+    """Testes de uso, item 6: revisões preservam o histórico e não duplicam o faturamento."""
+
+    def setUp(self):
+        montar(self)
+
+    def _ate(self, b, *acoes):
+        quem = {"enviar_revisao": self.pcp}
+        for a in acoes:
+            b, nova = servicos.transicionar(b, a, quem.get(a, self.gestor), "motivo do teste" if a in ("devolver", "estornar") else "")
+            b = nova or b
+        return b
+
+    def test_reabrir_bm_aprovado_nao_faturado_gera_revisao_sem_duplicar(self):
+        from faturamento import notas
+        from faturamento import servicos as fat
+        b = servicos.criar_bm(self.contrato, date(2026, 10, 1), self.pcp)
+        servicos.salvar_avanco(b, {self.itens["1.1"].pk: 10}, self.pcp)
+        b = self._ate(b, "enviar_revisao", "enviar_cliente", "aprovar")
+        r1 = self._ate(b, "estornar")  # "Reabrir para revisão"
+        self.assertEqual((r1.revisao, r1.status), (1, BM.Status.RASCUNHO))
+        b.refresh_from_db()
+        self.assertEqual(b.status, BM.Status.ESTORNADO)
+        grupos, _ = notas.pendencias([self.contrato])
+        self.assertFalse(any(grupos.values()))  # saiu da fila de faturamento
+        servicos.salvar_avanco(r1, {self.itens["1.1"].pk: 12}, self.pcp)
+        r1 = self._ate(r1, "enviar_revisao", "enviar_cliente", "aprovar")
+        linhas = [l for l in fat.linhas_do_contrato(self.contrato) if l.origem == "bm_aprovado"]
+        self.assertEqual(len(linhas), 1)  # um único lançamento para a medição
+        self.assertEqual(linhas[0].ref.pk, r1.pk)
+
+    def test_pagina_mostra_revisoes_com_motivo(self):
+        b = servicos.criar_bm(self.contrato, date(2026, 10, 1), self.pcp)
+        servicos.salvar_avanco(b, {self.itens["1.1"].pk: 10}, self.pcp)
+        b = self._ate(b, "enviar_revisao", "enviar_cliente")
+        r1 = self._ate(b, "devolver")
+        self.client.force_login(self.gestor)
+        html = self.client.get(f"/bms/{r1.pk}/").content.decode()
+        self.assertIn("Revisões deste BM", html)
+        self.assertIn("R00", html)
+        self.assertIn("R01", html)
+        self.assertIn("motivo do teste", html)
+        self.assertIn("ajuda-icone", html)
+
+    def test_botao_de_reabrir_tem_nome_claro(self):
+        b = servicos.criar_bm(self.contrato, date(2026, 10, 1), self.pcp)
+        servicos.salvar_avanco(b, {self.itens["1.1"].pk: 10}, self.pcp)
+        b = self._ate(b, "enviar_revisao", "enviar_cliente", "aprovar")
+        self.client.force_login(self.gestor)
+        self.assertContains(self.client.get(f"/bms/{b.pk}/"), "Reabrir para revisão")

@@ -23,6 +23,7 @@ ACOES = {
     "administrar": {P.DIRETORIA},
     "ver_previsao": {P.DIRETORIA, P.GESTOR, P.COMERCIAL, P.FINANCEIRO},
     "lancar_faturamento": {P.DIRETORIA, P.GESTOR, P.FINANCEIRO},
+    "registrar_recebimento": {P.DIRETORIA, P.FINANCEIRO},
 }
 
 

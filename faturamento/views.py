@@ -6,6 +6,7 @@ from django.core.serializers.json import DjangoJSONEncoder
 from django.db import transaction
 from django.http import Http404, JsonResponse
 from django.shortcuts import redirect, render
+from django.utils import timezone
 from django.views.decorators.http import require_POST
 
 from contratos.importacao import numero
@@ -14,7 +15,7 @@ from core import formularios
 from core.permissoes import contrato_ou_404, contratos_visiveis, exigir
 from dominio.calculos import RegraViolada
 from faturamento import notas, painel, servicos
-from faturamento.models import Lancamento, NotaFiscal
+from faturamento.models import Lancamento, NotaFiscal, Recebimento
 from medicoes.models import BM
 
 
@@ -155,3 +156,55 @@ def excluir(request, pk):
         lanc.delete()
         messages.success(request, "Projeção removida.")
     return redirect(f"/contratos/{contrato.pk}/?aba=faturamento")
+
+
+@login_required
+@require_POST
+def receber(request, pk):
+    """Recebimento efetivo (D35): valor vazio = saldo inteiro da NF."""
+    nf = NotaFiscal.objects.filter(pk=pk).first()
+    if nf is None:
+        raise Http404()
+    contrato = contrato_ou_404(request.user, nf.contrato_id)
+    try:
+        texto = request.POST.get("valor", "").strip()
+        valor = numero(texto) if texto else nf.saldo_a_receber
+        data = date.fromisoformat(request.POST["data"]) if request.POST.get("data") else None
+        notas.registrar_recebimento(nf, request.user, data=data, valor=valor,
+                                    observacao=request.POST.get("observacao", ""))
+        messages.success(request, "Recebimento registrado.")
+    except (RegraViolada, ValueError) as e:
+        messages.error(request, str(e) or "Confira data e valor.")
+    return redirect(request.POST.get("volta") or f"/contratos/{contrato.pk}/?aba=faturamento")
+
+
+@login_required
+@require_POST
+def estornar_recebimento(request, pk):
+    r = Recebimento.objects.select_related("nf").filter(pk=pk).first()
+    if r is None:
+        raise Http404()
+    contrato = contrato_ou_404(request.user, r.nf.contrato_id)
+    try:
+        notas.estornar_recebimento(r, request.user, request.POST.get("motivo", ""))
+        messages.success(request, "Recebimento estornado: o valor voltou a receber.")
+    except RegraViolada as e:
+        messages.error(request, str(e))
+    return redirect(f"/contratos/{contrato.pk}/?aba=faturamento")
+
+
+@login_required
+def pendencias(request):
+    """BMs aprovados por etapa do faturamento e NFs a receber (item 5.3)."""
+    exigir(request.user, "ver_previsao")
+    contratos = contratos_visiveis(request.user).exclude(status="encerrado")
+    grupos, nfs = notas.pendencias(contratos)
+    hoje = timezone.localdate()
+    for nf in nfs:
+        nf.vencimento = nf.data_recebimento or servicos.data_recebimento(nf.contrato, nf.competencia, nf.data_emissao)
+    return render(request, "faturamento/pendencias.html", {
+        "etapas": [(chave, rotulo, grupos[chave]) for chave, rotulo in notas.ETAPAS],
+        "nfs": nfs, "hoje": hoje,
+        "total_a_faturar": sum((p.saldo for k in ("aguardando_liberacao", "aguardando_nf", "parcial")
+                                for p in grupos[k]), 0),
+        "total_a_receber": sum((nf.saldo_a_receber for nf in nfs), 0)})

@@ -23,6 +23,7 @@ Projeto Django 5.2 do Super App de Gestão de Contratos da I9TMG. Leia `docs/PRD
 - Não duplicar valor entre BM, faturamento e custos. Faturado ≠ recebido. Pleito não aprovado não entra na receita contratada.
 
 ## Convenções
+- Textos de ajuda das telas: só em `core/glossario.py`, exibidos com `{% ajuda "chave" %}` (carregar `campos`). Competência: `{% campo_competencia %}`. Campos numéricos: `data-formato="moeda|quantidade|percentual"`.
 - Código e telas em português do Brasil. Formatos: `brl`, `pct`, `num`, `num_campo` em `core/templatetags/formatos.py`.
 - Campos de digitação aceitam padrão brasileiro: `1.500` = mil e quinhentos; `12,5` = doze e meio.
 - Status sempre com texto (não só cor). Azul-marinho I9TMG `#173E56`.
