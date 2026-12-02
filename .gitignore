@@ -10,3 +10,4 @@ db.sqlite3
 db_teste.sqlite3
 media/
 staticfiles/
+.DS_Store
