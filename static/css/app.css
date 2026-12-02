@@ -201,11 +201,6 @@ input.campo-numero{text-align:right;font-variant-numeric:tabular-nums}
 .obrig{color:#b42318}
 
 /* Entrega 3 — cabeçalho do contrato e aba Planejamento (D44) */
-.kpis-contrato{display:flex;flex-wrap:wrap;gap:6px 28px;padding:10px 16px;margin:0 0 14px;background:var(--bg);border:1px solid var(--line);border-radius:var(--radius)}
-.kpis-contrato>div{display:flex;flex-direction:column;min-width:130px}
-.kpis-contrato span{font-size:12px;color:var(--mut)}
-.kpis-contrato b{font-size:16px;color:var(--navy)}
-.kpis-contrato small{font-size:11.5px;color:var(--mut)}
 .plan-kpis{grid-template-columns:repeat(4,minmax(0,1fr))}
 .plan-kpis .card b{font-size:20px;white-space:nowrap}
 @media (max-width:900px){.plan-kpis{grid-template-columns:repeat(2,minmax(0,1fr))}}
@@ -228,3 +223,10 @@ input.campo-numero{text-align:right;font-variant-numeric:tabular-nums}
 .sp-nao_realizado{background:var(--vermelho-bg);color:var(--vermelho)}
 .sp-projetado{background:var(--navy-claro);color:var(--navy)}
 .sp-vazio{background:var(--soft);color:var(--mut)}
+
+/* Contract workspace — visual only */
+.contract-tools{display:flex;align-items:end;gap:16px;flex-wrap:wrap;padding:16px;background:#fff;border:1px solid var(--line);border-radius:12px}.contract-search{flex:1;min-width:210px;display:grid;gap:4px}.contract-search label{font-size:12px;font-weight:650;color:var(--mut)}.contract-search input{width:100%;max-width:440px}.contract-search small{min-height:16px}.contract-list table{min-width:960px}.contract-list th{white-space:nowrap}.contract-list td:nth-child(6){min-width:110px}.contract-list .barra{margin-bottom:4px}.contract-list tr[hidden]{display:none!important}.contract-heading{margin-bottom:14px}.contract-heading h1{max-width:900px}.contract-kpis{grid-template-columns:repeat(auto-fit,minmax(175px,1fr));gap:10px;margin-bottom:16px}.contract-kpis .card{padding:14px}.contract-kpis .card b{font-size:clamp(17px,1.45vw,23px);margin-top:5px}.contract-kpis .card small span{font-size:inherit;font-weight:inherit}.contract-tabs{background:#fff;padding:4px 8px 0;border:1px solid var(--line);border-radius:10px;gap:2px}.contract-tabs a{flex-shrink:0}.contract-tabs a.ativo{background:#edf4fa;border-radius:6px 6px 0 0}.form-linha label small{font-size:11px;max-width:270px;line-height:1.4}.barra{max-width:100%}.barra i{max-width:100%}
+@media(max-width:650px){.contract-kpis{grid-template-columns:repeat(2,minmax(0,1fr))}.contract-heading{align-items:flex-start}.contract-tools{align-items:stretch}.contract-tabs a{padding:9px 12px}}
+/* Integração entrega 3 + ui-usabilidade-contratos: ícone de ajuda e valores pequenos na mesma linha; 6 indicadores numa linha */
+.card span.ajuda-icone,.contract-kpis .card small span{display:inline}
+.contract-kpis{grid-template-columns:repeat(auto-fit,minmax(150px,1fr))}

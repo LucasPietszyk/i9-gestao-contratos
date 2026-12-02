@@ -20,7 +20,8 @@
 <form method="post" action="{% url 'planejamento_salvar' c.pk %}" id="plan-form" class="painel plan-painel">{% csrf_token %}
   <input type="hidden" name="dados" id="plan-dados">
   <div class="panel-head"><div><h2>Programação do faturamento {% ajuda "planejamento" %}</h2>
-    <p class="mut">Projeção editável do mês atual em diante. BM aprovado e Faturado vêm dos BMs e das NFs. Cole valores do Excel direto na coluna Projeção (uma coluna de valores ou duas colunas: mês e valor).</p></div></div>
+    <p class="mut">Projeção editável do mês atual em diante. BM aprovado e Faturado vêm dos BMs e das NFs. Cole valores do Excel direto na coluna Projeção (uma coluna de valores ou duas colunas: mês e valor).</p></div>
+    <a class="btn" href="{% url 'previsao' %}">Ver carteira consolidada</a></div>
   {% if pode.lancar_faturamento %}
   <div class="plan-ferramentas">
     <div class="form-linha"><label>Adicionar<input type="number" id="plan-n-meses" value="1" min="1" max="60" style="width:70px" aria-label="Quantos meses adicionar"></label>
