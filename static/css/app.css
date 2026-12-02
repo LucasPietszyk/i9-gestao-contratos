@@ -188,3 +188,14 @@ input,select,textarea{font-size:13px;border-color:#ccd8e3;border-radius:8px}
 html.privacy-on [data-money]{color:transparent!important;text-shadow:none!important;position:relative;user-select:none}html.privacy-on [data-money]::after{content:"••••••";color:var(--mut);position:absolute;inset:0;display:flex;align-items:center;justify-content:inherit;pointer-events:none;font-weight:600}html.privacy-on .card.destaque [data-money]::after{color:#fff}html.privacy-on td[data-money]::after{justify-content:flex-end;padding-right:9px}html.privacy-on td[data-money] [data-money]::after{content:none}html.privacy-on .finance-chart .chart-unit{visibility:hidden}
 @media(max-width:1250px){.finance-kpis{grid-template-columns:repeat(2,minmax(0,1fr))}.period-kpis{grid-template-columns:repeat(auto-fit,minmax(150px,1fr))}.donut-legend>div{flex-wrap:wrap}}
 @media(max-width:700px){.finance-donuts{grid-template-columns:1fr}.donut-body{flex-direction:row}.donut-ring{width:120px;flex:none}.finance-toolbar{align-items:stretch}.finance-month{min-width:75px}.finance-plot{height:170px}}
+
+/* ---- Campos de formulário (testes de uso: máscara, competência, ajuda) ---- */
+input.campo-numero{text-align:right;font-variant-numeric:tabular-nums}
+.campo-competencia{border:0;margin:0;padding:0;min-width:0;display:inline-flex;flex-direction:column;gap:4px}
+.campo-competencia legend{padding:0;font-size:inherit;color:inherit;margin-bottom:4px}
+.campo-competencia-seletores{display:flex;gap:6px}
+.campo-competencia select{min-width:0}
+.campo-ajuda{display:block;color:#5b6770;font-size:.82em;max-width:360px;line-height:1.35}
+.ajuda-icone{display:inline-block;margin-left:4px;color:#173E56;cursor:help;font-size:.95em}
+.ajuda-icone:focus{outline:2px solid #173E56;outline-offset:2px;border-radius:50%}
+.obrig{color:#b42318}

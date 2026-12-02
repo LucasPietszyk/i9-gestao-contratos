@@ -1,0 +1,12 @@
+<fieldset class="campo-competencia">
+  <legend>{{ rotulo }}{% if obrigatorio %} <span class="obrig" aria-label="obrigatório">*</span>{% endif %}{% if ajuda %} <span class="ajuda-icone" tabindex="0" role="note" aria-label="{{ ajuda }}{% if exemplo %} {{ exemplo }}{% endif %}" title="{{ ajuda }}{% if exemplo %}&#10;{{ exemplo }}{% endif %}">ⓘ</span>{% endif %}</legend>
+  <div class="campo-competencia-seletores">
+    <select name="{{ nome }}_mes" aria-label="Mês" {% if obrigatorio %}required{% endif %}>
+      {% for n, m in meses %}<option value="{{ n|stringformat:"d" }}"{% if n == mes %} selected{% endif %}>{{ m }}</option>{% endfor %}
+    </select>
+    <select name="{{ nome }}_ano" aria-label="Ano" {% if obrigatorio %}required{% endif %}>
+      {% for a in anos %}<option value="{{ a|stringformat:"d" }}"{% if a == ano %} selected{% endif %}>{{ a|stringformat:"d" }}</option>{% endfor %}
+    </select>
+  </div>
+  {% if ajuda %}<small class="campo-ajuda">{{ ajuda }}</small>{% endif %}
+</fieldset>
