@@ -4,9 +4,13 @@ from decimal import Decimal as D
 
 from django.test import TestCase
 
+from dominio import calculos as calc
+from dominio.calculos import RegraViolada
+
 from core.testes_base import montar
 from faturamento import servicos
-from faturamento.models import Lancamento
+from faturamento import notas
+from faturamento.models import Lancamento, NotaFiscal
 from medicoes import servicos as bm
 
 
@@ -29,15 +33,17 @@ class Previsao(TestCase):
                                   valor_nf=D("50000"), descontos=D("5000"))
         b1 = self._bm_aprovado(out, {self.itens["1.1"].pk: 50})  # 150.000 → líquido 105.000
         b2 = bm.criar_bm(self.contrato, nov, self.pcp)
-        bm.salvar_avanco(b2, {self.itens["1.2"].pk: 10}, self.pcp)  # em aprovação: 10.000
+        bm.salvar_avanco(b2, {self.itens["1.2"].pk: 10}, self.pcp)  # 10.000
+        bm.transicionar(b2, "enviar_revisao", self.pcp)  # em aprovação
         linhas = {(l.origem, l.competencia): l for l in servicos.linhas_do_contrato(self.contrato)}
         self.assertIn(("projecao_substituida", out), linhas)  # out já tem BM
         self.assertEqual(linhas[("bm_aprovado", out)].faturamento, D("105000.00"))
         self.assertEqual(linhas[("bm_em_aprovacao", nov)].faturamento, D("7000.00"))
         self.assertEqual(linhas[("projecao", dez)].recebimento, D("45000.00"))
         # NF do BM lançada: o BM sai da previsão e vira faturado
-        Lancamento.objects.create(contrato=self.contrato, tipo="faturado", competencia=out, descricao="NF 123",
-                                  valor_nf=b1.liquido, bm=b1, numero_nf="123")
+        b1, _ = bm.transicionar(b1, "liberar", self.gestor)
+        notas.emitir_nf(self.contrato, self.financeiro, empresa=self.empresa, valor=b1.liquido, competencia=out,
+                        numero="123", alocacoes=[(b1, b1.liquido)])
         origens = [l.origem for l in servicos.linhas_do_contrato(self.contrato) if l.competencia == out]
         self.assertNotIn("bm_aprovado", origens)
         self.assertIn("faturado", origens)
@@ -46,6 +52,40 @@ class Previsao(TestCase):
         self.assertEqual(p.totais["bm_em_aprovacao"][nov], D("7000.00"))
         self.assertEqual(p.totais["projecao"][dez], D("50000.00"))
         self.assertEqual(p.totais["projecao"].get(out, 0), 0)  # substituída não soma
+
+    def test_bm_abate_projecao_pelo_valor_e_rascunho_nao_abate(self):
+        out = date(2026, 10, 1)
+        Lancamento.objects.create(contrato=self.contrato, tipo="projecao", competencia=out, descricao="proj out",
+                                  valor_nf=D("200000"), descontos=D("20000"))
+        b = bm.criar_bm(self.contrato, out, self.pcp)
+        bm.salvar_avanco(b, {self.itens["1.1"].pk: 50}, self.pcp)  # líquido 105.000
+        # rascunho: a projeção vale inteira e o BM aparece só como informação
+        origens = {l.origem: l for l in servicos.linhas_do_contrato(self.contrato)}
+        self.assertEqual(origens["projecao"].faturamento, D("200000.00"))
+        self.assertFalse(origens["bm_rascunho"].soma)
+        self.assertEqual(servicos.montar([self.contrato], out, 1).totais["projecao"][out], D("200000.00"))
+        # em aprovação: abate 105.000; a sobra de 95.000 fica no mês como a reprogramar
+        bm.transicionar(b, "enviar_revisao", self.pcp)
+        linhas = {l.origem: l for l in servicos.linhas_do_contrato(self.contrato)}
+        self.assertEqual(linhas["projecao_substituida"].faturamento, D("105000.00"))
+        self.assertFalse(linhas["projecao_substituida"].soma)
+        self.assertEqual(linhas["projecao_a_reprogramar"].faturamento, D("95000.00"))
+        self.assertEqual(linhas["projecao_a_reprogramar"].recebimento + linhas["projecao_substituida"].recebimento,
+                         D("180000.00"))
+        p = servicos.montar([self.contrato], out, 1)
+        total = sum((p.totais[o].get(out, 0) for o, _ in servicos.ORIGENS), D("0"))
+        self.assertEqual(total, D("200000.00"))  # 105.000 do BM + 95.000 a reprogramar: nada some
+
+    def test_nf_so_para_bm_liberado(self):
+        b = self._bm_aprovado(date(2026, 10, 1), {self.itens["1.1"].pk: 10})
+        self.client.force_login(self.financeiro)
+        dados = {"tipo": "faturado", "competencia": "2026-10", "valor_nf": "1000", "bm": b.pk, "numero_nf": "1"}
+        dados["empresa"] = self.empresa.pk
+        self.client.post(f"/faturamento/lancar/{self.contrato.pk}/", dados)
+        self.assertFalse(b.alocacoes_nf.exists())  # aprovado, ainda não liberado
+        bm.transicionar(b, "liberar", self.gestor)
+        self.client.post(f"/faturamento/lancar/{self.contrato.pk}/", dados)
+        self.assertEqual(b.alocacoes_nf.count(), 1)
 
     def test_data_de_recebimento_pela_condicao(self):
         # NF dia 25/11/2026 (quarta) + 15 dias = 10/12 (quinta); paga terça(1)/quinta(3) → 10/12
@@ -68,3 +108,188 @@ class Previsao(TestCase):
         self.assertFalse(Lancamento.objects.filter(pk=lanc.pk).exists())
         self.client.force_login(self.pcp)
         self.assertEqual(self.client.get("/faturamento/").status_code, 403)
+
+
+class NotasFiscais(TestCase):
+    """Fase B: várias NFs por BM, faturamento parcial, NF cobrindo dois BMs, cancelamento (teste 3 do PRD)."""
+
+    def setUp(self):
+        montar(self)
+
+    def _liberado(self, competencia, medidas):
+        b = bm.criar_bm(self.contrato, competencia, self.pcp)
+        bm.salvar_avanco(b, medidas, self.pcp)
+        bm.transicionar(b, "enviar_revisao", self.pcp)
+        bm.transicionar(b, "enviar_cliente", self.gestor)
+        bm.transicionar(b, "aprovar", self.gestor)
+        return bm.transicionar(b, "liberar", self.gestor)[0]
+
+    def _nf(self, valor, alocacoes=None, numero=""):
+        return notas.emitir_nf(self.contrato, self.financeiro, empresa=self.empresa, valor=D(valor),
+                               competencia=date(2026, 10, 1), numero=numero, alocacoes=alocacoes)
+
+    def test_bm_em_duas_nfs_cancelar_uma_recompoe_o_saldo(self):
+        b = self._liberado(date(2026, 10, 1), {self.itens["1.1"].pk: 50})
+        total = notas.saldo_a_faturar(b)
+        self.assertEqual(total, b.liquido)
+        nf1 = self._nf("60000", [(b, D("60000"))], "1")
+        self._nf("40000", [(b, D("40000"))], "2")
+        self.assertEqual(notas.saldo_a_faturar(b), total - D("100000"))
+        saldo = [l for l in servicos.linhas_do_contrato(self.contrato) if l.origem == "bm_aprovado"]
+        self.assertEqual(saldo[0].faturamento, total - D("100000"))  # o saldo segue na previsão
+        notas.cancelar_nf(nf1, self.financeiro, "valor errado")
+        self.assertEqual(notas.saldo_a_faturar(b), total - D("40000"))
+        faturado = sum(l.faturamento for l in servicos.linhas_do_contrato(self.contrato) if l.origem == "faturado")
+        self.assertEqual(faturado, D("40000.00"))
+
+    def test_nf_acima_do_saldo_numero_repetido_e_bm_nao_liberado_sao_recusados(self):
+        b = self._liberado(date(2026, 10, 1), {self.itens["1.1"].pk: 10})
+        with self.assertRaises(RegraViolada):
+            self._nf(b.liquido + 1, [(b, b.liquido + 1)])
+        self._nf("1000", [(b, D("1000"))], "77")
+        with self.assertRaises(RegraViolada):
+            self._nf("1000", [(b, D("1000"))], "77")
+        aberto = bm.criar_bm(self.contrato, date(2026, 11, 1), self.pcp)
+        with self.assertRaises(RegraViolada):
+            self._nf("10", [(aberto, D("10"))])
+
+    def test_uma_nf_cobrindo_dois_bms(self):
+        b1 = self._liberado(date(2026, 10, 1), {self.itens["1.1"].pk: 10})
+        b2 = self._liberado(date(2026, 11, 1), {self.itens["1.1"].pk: 10})
+        nf = self._nf(b1.liquido + b2.liquido, [(b1, b1.liquido), (b2, b2.liquido)], "500")
+        self.assertEqual(nf.alocacoes.count(), 2)
+        self.assertEqual(notas.saldo_a_faturar(b1) + notas.saldo_a_faturar(b2), D("0"))
+        with self.assertRaises(RegraViolada):  # partes precisam somar o valor da NF
+            self._nf("10", [(b1, D("5"))])
+
+    def test_estorno_exige_cancelar_a_nf_antes(self):
+        b = self._liberado(date(2026, 10, 1), {self.itens["1.1"].pk: 10})
+        nf = self._nf("1000", [(b, D("1000"))])
+        with self.assertRaises(RegraViolada):
+            bm.transicionar(b, "estornar", self.gestor, "erro de medição")
+        notas.cancelar_nf(nf, self.financeiro, "estorno do BM")
+        bm.transicionar(b, "estornar", self.gestor, "erro de medição")
+
+    def test_liberar_ja_registra_a_nf(self):
+        b = bm.criar_bm(self.contrato, date(2026, 10, 1), self.pcp)
+        bm.salvar_avanco(b, {self.itens["1.1"].pk: 10}, self.pcp)
+        bm.transicionar(b, "enviar_revisao", self.pcp)
+        bm.transicionar(b, "enviar_cliente", self.gestor)
+        b, _ = bm.transicionar(b, "aprovar", self.gestor)
+        self.client.force_login(self.gestor)
+        self.client.post(f"/bms/{b.pk}/acao/", {"acao": "liberar", f"nf{self.bloco.pk}_numero": "900",
+                                                f"nf{self.bloco.pk}_data": "2026-10-28"})
+        b.refresh_from_db()
+        self.assertEqual(b.status, "liberado")
+        nf = NotaFiscal.objects.get(numero="900")
+        self.assertEqual(nf.valor, b.liquido)  # valor em branco = valor a faturar
+        self.assertEqual(nf.competencia, date(2026, 10, 1))
+        # NF inválida desfaz a liberação inteira
+        b2 = bm.criar_bm(self.contrato, date(2026, 11, 1), self.pcp)
+        bm.salvar_avanco(b2, {self.itens["1.2"].pk: 5}, self.pcp)
+        bm.transicionar(b2, "enviar_revisao", self.pcp)
+        bm.transicionar(b2, "enviar_cliente", self.gestor)
+        b2, _ = bm.transicionar(b2, "aprovar", self.gestor)
+        self.client.post(f"/bms/{b2.pk}/acao/", {"acao": "liberar", f"nf{self.bloco.pk}_numero": "900"})
+        b2.refresh_from_db()
+        self.assertEqual(b2.status, "aprovado")
+
+
+class PainelExecutivo(TestCase):
+    """D32–D34: indicadores do painel, cobertura, versões congeladas e Realizado × Projetado."""
+
+    def setUp(self):
+        montar(self)
+
+    def _liberado(self, competencia, medidas):
+        b = bm.criar_bm(self.contrato, competencia, self.pcp)
+        bm.salvar_avanco(b, medidas, self.pcp)
+        for acao, quem in (("enviar_revisao", self.pcp), ("enviar_cliente", self.gestor), ("aprovar", self.gestor),
+                           ("liberar", self.gestor)):
+            b, _ = bm.transicionar(b, acao, quem)
+        return b
+
+    def test_identidade_de_conciliacao_do_saldo_a_faturar(self):
+        from contratos.indicadores import indicadores
+        from faturamento import painel
+        notas.emitir_nf(self.contrato, self.financeiro, empresa=self.empresa, valor=D("500000"),
+                        competencia=date(2026, 9, 1), tipo=NotaFiscal.Tipo.ADIANTAMENTO)
+        b = self._liberado(date(2026, 10, 1), {self.itens["1.1"].pk: 50})
+        notas.emitir_nf(self.contrato, self.financeiro, empresa=self.empresa, valor=b.liquido,
+                        competencia=date(2026, 10, 1), alocacoes=[(b, b.liquido)])
+        f = painel.financeiro_do_contrato(self.contrato, date(2026, 11, 1))
+        ind = indicadores(self.contrato)
+        residual_proprio = f.vigente_proprio - ind.medido  # BM só mediu item próprio
+        self.assertEqual(f.saldo_a_faturar, f.vigente_proprio - f.faturado)
+        self.assertEqual(f.saldo_a_faturar, residual_proprio - f.adiantamento_a_amortizar + f.retencoes_a_liberar)
+
+    def test_cobertura_e_faturamento_direto_informado(self):
+        from faturamento import painel
+        b = self._liberado(date(2026, 10, 1), {self.itens["1.1"].pk: 50})
+        Lancamento.objects.create(contrato=self.contrato, tipo="projecao", competencia=date(2026, 12, 1),
+                                  descricao="BM futuro", valor_nf=D("300000"))
+        f = painel.financeiro_do_contrato(self.contrato, date(2026, 11, 1))
+        self.assertEqual(f.bm_aprovado_nao_faturado, b.liquido)
+        self.assertEqual(f.programado, b.liquido + D("300000"))
+        self.assertEqual(f.sem_programacao, f.saldo_a_faturar - f.programado)
+        self.assertEqual(f.status_cobertura, "parcial")
+        self.assertEqual((f.proximo_faturamento_mes, f.proximo_faturamento_valor), (date(2026, 11, 1), b.liquido))
+        self.contrato.fd_saldo_a_realizar = D("1000")
+        self.contrato.save()
+        f2 = painel.financeiro_do_contrato(self.contrato, date(2026, 11, 1))
+        self.assertEqual((f2.faturamento_direto, f2.fd_origem), (D("1000.00"), "informado"))
+        self.assertEqual(f2.vigente_proprio, f2.vigente - D("1000"))
+
+    def test_versao_congelada_nao_muda_e_so_uma_baseline(self):
+        from django.core.exceptions import ValidationError
+        from faturamento import painel
+        Lancamento.objects.create(contrato=self.contrato, tipo="projecao", competencia=date(2026, 12, 1),
+                                  descricao="BM futuro", valor_nf=D("300000"))
+        v = painel.congelar(self.org, "R00", self.financeiro, "plano inicial", baseline=True)
+        self.assertEqual(sum(l.faturamento for l in v.linhas.all()), D("300000.00"))
+        with self.assertRaises(RegraViolada):
+            painel.congelar(self.org, "R01", self.financeiro, baseline=True)
+        with self.assertRaises(ValidationError):
+            v.nome = "outro"
+            v.save()
+        from django.core.exceptions import PermissionDenied
+        with self.assertRaises(PermissionDenied):  # pcp não congela previsão
+            painel.congelar(self.org, "R09", self.pcp)
+
+    def test_realizado_x_projetado_respeita_meses_futuros_e_reprogramacao(self):
+        from faturamento import painel
+        out, nov, dez = date(2026, 10, 1), date(2026, 11, 1), date(2026, 12, 1)
+        proj = Lancamento.objects.create(contrato=self.contrato, tipo="projecao", competencia=out,
+                                         descricao="BM out", valor_nf=D("200000"))
+        Lancamento.objects.create(contrato=self.contrato, tipo="projecao", competencia=dez, descricao="BM dez",
+                                  valor_nf=D("100000"))
+        painel.congelar(self.org, "R00", self.financeiro, baseline=True)
+        b = self._liberado(out, {self.itens["1.1"].pk: 50})  # 105.000 líquido
+        notas.emitir_nf(self.contrato, self.financeiro, empresa=self.empresa, valor=b.liquido, competencia=out,
+                        alocacoes=[(b, b.liquido)])
+        proj.valor_nf = b.liquido  # a sobra foi reprogramada: a baseline não muda
+        proj.save()
+        d = painel.desempenho([self.contrato, self.outro], [out, nov, dez], hoje=nov)
+        m_out, m_nov, m_dez = d.meses
+        self.assertEqual((m_out.estado, m_nov.estado, m_dez.estado), ("encerrado", "em_andamento", "futuro"))
+        self.assertEqual((m_out.baseline, m_out.realizado), (D("200000.00"), b.liquido))
+        self.assertEqual(m_out.desvio, b.liquido - D("200000"))
+        self.assertEqual(m_out.atingimento, calc.percentual(b.liquido, D("200000")))
+        self.assertIsNone(m_dez.realizado)  # futuro não é desempenho negativo
+        self.assertIsNone(m_dez.desvio)
+        self.assertIsNone(m_nov.desvio)  # em andamento: só parcial
+        self.assertEqual(m_dez.baseline_acum, D("300000.00"))
+        self.assertEqual(d.por_contrato[0]["codigo"], "T-1")
+
+    def test_tela_e_json_entregam_os_indicadores(self):
+        self.client.force_login(self.financeiro)
+        r = self.client.get("/faturamento/?inicio=2026-10&meses=3")
+        self.assertEqual(r.status_code, 200)
+        self.assertIn("saldo_a_faturar", r.context["finance_ui"])
+        r = self.client.get("/faturamento/?inicio=2026-10&meses=3&formato=json")
+        self.assertEqual(r.status_code, 200)
+        dados = r.json()
+        self.assertIn("pct_cobertura", dados)
+        self.assertNotIn("custo_orcado", dados)  # margem e custo nunca vão no painel de faturamento
+        self.client.force_login(self.pcp)
+        self.assertEqual(self.client.get("/faturamento/?formato=json").status_code, 403)

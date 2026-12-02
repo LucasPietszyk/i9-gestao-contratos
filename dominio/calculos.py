@@ -257,3 +257,43 @@ def margem_carteira(pares: Iterable[tuple]) -> Decimal:
         receitas += dinheiro(receita)
         custos += dinheiro(custo)
     return margem(receitas, custos)[1]
+
+
+# --- Painel executivo e Realizado × Projetado (D32–D34) ---------------------------------------------------
+
+TOLERANCIA_COBERTURA = Decimal("1.00")
+
+
+def percentual(parte, total) -> Decimal | None:
+    """parte ÷ total em %, 2 casas. Total zero = sem indicador (None), nunca divisão por zero."""
+    if not total:
+        return None
+    return (Decimal(parte) / Decimal(total) * 100).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+
+
+def cobertura(saldo_a_faturar, programado):
+    """Quanto do saldo a faturar está programado.
+
+    Retorna (sem_programacao, pct, status). status: integral | parcial | sem_programacao | acima_do_saldo |
+    sem_saldo. Tolerância de R$ 1,00 para arredondamentos.
+    """
+    saldo, programado = dinheiro(saldo_a_faturar), dinheiro(programado)
+    sem = saldo - programado
+    if abs(saldo) <= TOLERANCIA_COBERTURA and abs(programado) <= TOLERANCIA_COBERTURA:
+        return ZERO, None, "sem_saldo"
+    if sem < -TOLERANCIA_COBERTURA:
+        status = "acima_do_saldo"
+    elif abs(sem) <= TOLERANCIA_COBERTURA:
+        status = "integral"
+    elif programado <= TOLERANCIA_COBERTURA:
+        status = "sem_programacao"
+    else:
+        status = "parcial"
+    return sem, percentual(programado, saldo) if saldo > 0 else None, status
+
+
+def desempenho(projetado, realizado):
+    """Desvio (R$), desvio (%) e atingimento (%) de um mês encerrado: realizado contra projetado."""
+    projetado, realizado = dinheiro(projetado or 0), dinheiro(realizado or 0)
+    desvio = realizado - projetado
+    return desvio, percentual(desvio, projetado), percentual(realizado, projetado)

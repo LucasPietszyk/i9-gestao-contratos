@@ -20,7 +20,7 @@ from contratos import importacao
 from contratos.models import BlocoFaturamento, Cliente, CondicaoComercial, Contrato, EmpresaFaturadora
 from core.models import Organizacao, PerfilUsuario
 from dominio import calculos as calc
-from faturamento.models import Lancamento
+from faturamento.models import AlocacaoNF, Lancamento, NotaFiscal
 from medicoes.models import BM, BMBloco, BMEvento, BMItem
 from medicoes.servicos import folhas
 
@@ -33,6 +33,11 @@ def mes(texto):
 
 
 class Command(BaseCommand):
+    def execute(self, *args, **options):
+        from core.middleware import operacao
+        with operacao("comando importar_base_real"):
+            return super().execute(*args, **options)
+
     help = "Importa a base real (contratos, itens, BMs históricos e previsão)."
 
     def add_arguments(self, parser):
@@ -45,8 +50,10 @@ class Command(BaseCommand):
         if not caminho.exists():
             raise CommandError(f"Arquivo não encontrado: {caminho}")
         dados = json.loads(caminho.read_text(encoding="utf-8"))
-        if Organizacao.objects.filter(nome=dados["organizacao"]).exists():
+        org = Organizacao.objects.filter(nome=dados["organizacao"]).first()
+        if org is not None:
             self.stdout.write("Base real já carregada.")
+            self._ajustes(org, dados)
             return
         org = Organizacao.objects.create(nome=dados["organizacao"])
         logo = Path(settings.BASE_DIR, "static", "img", "logo_i9tmg.png")
@@ -68,6 +75,30 @@ class Command(BaseCommand):
         self.stdout.write(self.style.SUCCESS(
             f"Base real carregada: {len(dados['contratos'])} contratos. Usuário: "
             f"{', '.join(u['login'] for u in dados['usuarios'])} · senha inicial {senha} (troque em /admin)."))
+        self._ajustes(org, dados)
+
+    def _ajustes(self, org, dados):
+        """Ajustes idempotentes vindos do arquivo de dados reais, aplicados a cada execução.
+
+        - fd_saldo_a_realizar por contrato: só preenche se ainda estiver vazio (o que for editado no app vale).
+        - versao_inicial: congela a previsão como baseline se a organização ainda não tiver versão (D33).
+        """
+        from faturamento import painel
+        from faturamento.models import PrevisaoVersao
+        for c in dados["contratos"]:
+            if c.get("fd_saldo_a_realizar") is None:
+                continue
+            contrato = Contrato.objects.filter(organizacao=org, codigo=c["codigo"]).first()
+            if contrato and contrato.fd_saldo_a_realizar is None:
+                contrato.fd_saldo_a_realizar = calc.dinheiro(Decimal(str(c["fd_saldo_a_realizar"])))
+                contrato.save()
+                self.stdout.write(f"{contrato.codigo}: saldo de faturamento direto a realizar = "
+                                  f"{contrato.fd_saldo_a_realizar}")
+        inicial = dados.get("versao_inicial")
+        if inicial and not PrevisaoVersao.objects.filter(organizacao=org).exists():
+            dono = User.objects.filter(username=inicial.get("usuario", "lucas")).first()
+            v = painel.congelar(org, inicial["nome"], dono, inicial.get("motivo", ""), baseline=True)
+            self.stdout.write(f"Baseline congelada: {v.nome} ({v.linhas.count()} linhas).")
 
     def _contrato(self, org, empresas, c):
         cli = c["cliente"]
@@ -110,11 +141,21 @@ class Command(BaseCommand):
             bms[b["numero"]] = self._bm_historico(contrato, principal, por_codigo, b)
 
         for l in c.get("lancamentos", []):
+            if l["tipo"] == "faturado":  # NF histórica: já emitida, BM já liberado (D21, D29)
+                bm = bms.get(l.get("bm"))
+                tipo = (NotaFiscal.Tipo.BM if bm else NotaFiscal.Tipo.ADIANTAMENTO
+                        if "adiantamento" in l["descricao"].lower() else NotaFiscal.Tipo.OUTRA)
+                nf = NotaFiscal.objects.create(
+                    contrato=contrato, empresa=principal.empresa, tipo=tipo, numero=l.get("numero_nf", ""),
+                    competencia=mes(l["competencia"]), valor=D(l["valor_nf"]), descontos=D(l.get("descontos") or "0"),
+                    obs_descontos=(l.get("obs_descontos") or "")[:200], descricao=l["descricao"][:200])
+                if bm and nf.valor > 0:
+                    AlocacaoNF.objects.create(nf=nf, bm=bm, bloco=principal, valor=nf.valor)
+                continue
             Lancamento.objects.create(
                 contrato=contrato, tipo=l["tipo"], competencia=mes(l["competencia"]), descricao=l["descricao"][:200],
                 valor_nf=D(l["valor_nf"]), descontos=D(l.get("descontos") or "0"),
-                obs_descontos=(l.get("obs_descontos") or "")[:200], bm=bms.get(l.get("bm")),
-                numero_nf=l.get("numero_nf", ""), bloco=principal)
+                obs_descontos=(l.get("obs_descontos") or "")[:200], numero_nf=l.get("numero_nf", ""), bloco=principal)
 
     def _bm_historico(self, contrato, bloco, por_codigo, b):
         med, dd, ret, am, liq = (D(b[k]) for k in ("medicao", "dd", "ret", "am", "liquido"))

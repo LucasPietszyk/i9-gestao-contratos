@@ -3,6 +3,7 @@ from decimal import Decimal
 
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
+from django.db import transaction
 from django.http import Http404, HttpResponse
 from django.shortcuts import redirect, render
 from django.views.decorators.http import require_POST
@@ -61,6 +62,15 @@ def _modo(request):
     return modo
 
 
+def _saldos_nf(bm):
+    from faturamento import notas
+    return notas.saldos_do_bm(bm)
+
+
+def _nfs_do_bm(bm):
+    return bm.alocacoes_nf.select_related("nf", "nf__empresa").order_by("nf__competencia", "nf_id")
+
+
 def _contexto(request, bm, erros=None, valores=None, obs=None):
     blocos = servicos.blocos_do_contrato(bm.contrato)
     fechamento = servicos.fechamento_blocos(bm) if bm.medicao_aprovada is not None else \
@@ -84,6 +94,7 @@ def _contexto(request, bm, erros=None, valores=None, obs=None):
         "pode_editar": bm.editavel and pode(request.user, "elaborar_bm"),
         "revisoes": bm.contrato.bms.filter(numero=bm.numero).exclude(pk=bm.pk).order_by("revisao"),
         "fechamento": fechamento, "receber": servicos.a_receber_por_empresa(bm, fechamento),
+        "saldos_nf": _saldos_nf(bm), "nfs_do_bm": _nfs_do_bm(bm),
         "tem_direto": any(b.direto for b in blocos), "config": config,
     }
 
@@ -172,10 +183,20 @@ def acao(request, pk):
         except ValueError:
             messages.error(request, "Valor aceito inválido.")
             return redirect("bm", pk=pk)
+    emitidas = []
     try:
-        bm, nova = servicos.transicionar(bm, nome, request.user, request.POST.get("comentario", ""), aceitos)
+        with transaction.atomic():  # liberar + NFs: tudo ou nada
+            bm, nova = servicos.transicionar(bm, nome, request.user, request.POST.get("comentario", ""), aceitos)
+            if nome == "liberar":
+                emitidas = _nfs_da_liberacao(request, bm)
     except RegraViolada as e:
         messages.error(request, str(e))
+        return redirect("bm", pk=pk)
+    except (ValueError, ArithmeticError):
+        messages.error(request, "Confira os dados da NF (valor e data).")
+        return redirect("bm", pk=pk)
+    if emitidas:
+        messages.success(request, f"{bm.rotulo} liberado com {len(emitidas)} NF(s) registrada(s).")
         return redirect("bm", pk=pk)
     if nova:
         messages.success(request, f"{bm.rotulo} {bm.get_status_display().lower()}. Aberta a {nova.rotulo} em rascunho.")
@@ -208,3 +229,27 @@ def logo(request, empresa_pk):
     if not empresa or not empresa.logo:
         raise Http404()
     return HttpResponse(bytes(empresa.logo), content_type=empresa.logo_tipo or "image/png")
+
+
+def _nfs_da_liberacao(request, bm):
+    """NF digitada junto com a liberação (D29): uma por empresa; linha vazia = lançar depois."""
+    from datetime import date
+
+    from faturamento import notas
+    criadas = []
+    for saldo in notas.saldos_do_bm(bm):
+        prefixo = f"nf{saldo.bloco.pk}_"
+        numero_nf = request.POST.get(prefixo + "numero", "").strip()
+        texto_valor = request.POST.get(prefixo + "valor", "").strip()
+        if not numero_nf and not texto_valor:
+            continue
+        valor = numero(texto_valor) if texto_valor else saldo.saldo
+        data_texto = request.POST.get(prefixo + "data", "").strip()
+        data_nf = date.fromisoformat(data_texto) if data_texto else None
+        criadas.append(notas.emitir_nf(
+            bm.contrato, request.user, empresa=saldo.empresa, valor=valor, numero=numero_nf,
+            competencia=(data_nf or bm.competencia).replace(day=1), data_emissao=data_nf,
+            descontos=numero(request.POST.get(prefixo + "descontos", "") or "0"),
+            obs_descontos=request.POST.get(prefixo + "obs", ""), descricao=f"NF do {bm.rotulo}",
+            alocacoes=[(bm, valor)]))
+    return criadas

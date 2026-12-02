@@ -106,7 +106,7 @@
   {% endif %}
     <section class="painel no-print">
       <h2>Ações</h2>
-      <form method="post" action="{% url 'bm_acao' bm.pk %}" class="acoes">{% csrf_token %}
+      <form method="post" action="{% url 'bm_acao' bm.pk %}" class="acoes" id="form-acoes">{% csrf_token %}
         {% if st == "rascunho" and pode.elaborar_bm %}<button class="btn p" name="acao" value="enviar_revisao">Enviar para revisão interna</button>{% endif %}
         {% if st == "revisao" and pode.revisar_bm %}<button class="btn p" name="acao" value="enviar_cliente">Aprovar e enviar ao cliente</button>
           <button class="btn" name="acao" value="devolver_rascunho">Voltar para rascunho</button>{% endif %}
@@ -115,7 +115,26 @@
         {% if st == "aprovado" or st == "parcial" or st == "liberado" %}{% if pode.estornar_bm %}<button class="btn perigo" name="acao" value="estornar">Estornar</button>{% endif %}{% endif %}
         <input name="comentario" placeholder="Comentário (obrigatório para devolver ou estornar)" style="flex:1;min-width:240px">
       </form>
-      {% if st == "liberado" %}<p class="mut" style="margin-bottom:0">Liberado: entra na fila de faturamento. Correção só por estorno, que abre nova revisão.</p>{% endif %}
+      {% if st == "aprovado" or st == "parcial" %}{% if pode.liberar_bm and pode.lancar_faturamento and saldos_nf %}
+      <h3 style="margin:14px 0 6px">NF desta liberação <small class="mut">(opcional: deixe em branco para lançar depois na aba Faturamento do contrato)</small></h3>
+      <div class="tabela"><table class="compacta">
+        <thead><tr><th>Empresa</th><th class="n">A faturar (R$)</th><th>Nº NF</th><th>Data</th><th>Valor da NF (R$)</th><th>Descontos no recebimento (R$)</th><th>Motivo dos descontos</th></tr></thead>
+        <tbody>{% for s in saldos_nf %}<tr><td>{{ s.empresa.nome|default:s.bloco.nome }}</td><td class="n">{{ s.saldo|brl }}</td>
+          <td><input form="form-acoes" name="nf{{ s.bloco.pk }}_numero" style="width:90px" aria-label="Número da NF, {{ s.empresa.nome }}"></td>
+          <td><input form="form-acoes" type="date" name="nf{{ s.bloco.pk }}_data" aria-label="Data da NF"></td>
+          <td><input form="form-acoes" class="med" name="nf{{ s.bloco.pk }}_valor" inputmode="decimal" placeholder="{{ s.saldo|num_campo }}" style="width:130px" aria-label="Valor da NF"></td>
+          <td><input form="form-acoes" class="med" name="nf{{ s.bloco.pk }}_descontos" inputmode="decimal" placeholder="0" style="width:120px" aria-label="Descontos no recebimento"></td>
+          <td><input form="form-acoes" name="nf{{ s.bloco.pk }}_obs" placeholder="impostos retidos, retenção" style="width:180px"></td></tr>{% endfor %}</tbody>
+      </table></div>
+      <p class="mut" style="margin-bottom:0">Com o nº preenchido e o valor em branco, a NF entra pelo valor a faturar. Pode haver mais de uma NF por BM (faturamento parcial): o saldo continua na previsão.</p>
+      {% endif %}{% endif %}
+      {% if st == "liberado" %}<p class="mut" style="margin-bottom:0">Liberado: entra na fila de faturamento. Correção só por estorno (com as NFs canceladas antes), que abre nova revisão.</p>
+        <h3 style="margin:14px 0 6px">Notas fiscais deste BM</h3>
+        <div class="tabela"><table class="compacta"><thead><tr><th>NF</th><th>Empresa</th><th>Emissão</th><th class="n">Alocado neste BM (R$)</th><th>Situação</th></tr></thead>
+        <tbody>{% for a in nfs_do_bm %}<tr><td>{{ a.nf.numero|default:"s/ nº" }}</td><td>{{ a.nf.empresa.nome }}</td><td>{% if a.nf.data_emissao %}{{ a.nf.data_emissao|date:"d/m/Y" }}{% else %}{{ a.nf.competencia|date:"m/Y" }}{% endif %}</td><td class="n">{{ a.valor|brl }}</td><td>{{ a.nf.get_status_display }}</td></tr>
+        {% empty %}<tr><td colspan="5" class="vazio">Sem NF lançada.</td></tr>{% endfor %}</tbody></table></div>
+        {% for s in saldos_nf %}{% if s.saldo %}<p class="mut" style="margin:6px 0 0">{{ s.empresa.nome }}: R$ {{ s.saldo|brl }} a faturar — lance na aba Faturamento do contrato.</p>{% endif %}{% endfor %}
+      {% endif %}
       {% if st == "devolvido" or st == "estornado" %}<p class="mut" style="margin-bottom:0">Este BM está fechado. A correção segue na revisão seguinte.</p>{% endif %}
     </section>
   </div>
