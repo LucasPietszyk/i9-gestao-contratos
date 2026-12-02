@@ -47,7 +47,10 @@ Custo e margem **não** entram aqui (ficam em `ver_margem`).
 | `status_cobertura` | `integral` · `parcial` · `sem_programacao` · `acima_do_saldo` · `sem_saldo` (tolerância R$ 1) | alerta |
 | `adiantamento_a_amortizar` | Σ adiantamentos − Σ amortizado | |
 | `retencoes_a_liberar` | Σ retido nos BMs aprovados | volta a ser faturado na liberação |
-| `a_receber_estimado` | Σ (NF − descontos) com recebimento previsto a partir de hoje | estimado: não há baixa (D29) |
+| `recebido` | Σ recebimentos válidos | baixas registradas (D35) |
+| `saldo_a_receber` | Σ (NF − descontos − recebido) das NFs emitidas | |
+| `a_receber_vencido` | parte do saldo a receber com vencimento previsto antes de hoje | alerta |
+| `a_receber_estimado` | `saldo_a_receber − a_receber_vencido` | a vencer |
 | `proximo_faturamento_mes` / `_valor` | 1º mês ≥ atual com valor programado | |
 | `encerramento_previsto` | término do contrato; vazio = último mês programado | |
 | `mes_referencia` | 1º dia do mês atual | divide passado/atual/futuro |
@@ -71,7 +74,7 @@ Identidade testada: `saldo_a_faturar = residual a medir próprio − adiantament
 | `baseline` | valor do mês na versão marcada como baseline | nunca muda |
 | `forecast` | previsão viva do mês (NF + saldo de BM + projeções, com reprogramações) | |
 | `projetado`, `projetado_versao` | valor do mês na versão vigente no início do mês (sem versão anterior: baseline) | base do atingimento |
-| `realizado` | Σ NFs válidas da competência; `None` no futuro e na visão de recebimento (sem baixa) | |
+| `realizado` | faturamento: Σ NFs válidas da competência; recebimento: Σ recebimentos do mês. `None` no futuro | |
 | `desvio`, `desvio_pct` | `realizado − projetado`; ÷ projetado — só mês encerrado | |
 | `atingimento` | `realizado ÷ projetado` — só mês encerrado | |
 | `atingimento_parcial` | idem, só no mês em andamento | sem cor de desvio |
@@ -82,7 +85,7 @@ Também: `performance_baseline` (nome da baseline; `None` = ainda não há vers�
 `desvios_contratos[]` e `desvios_clientes[]` (`baseline`, `projetado`, `realizado`, `desvio`, `desvio_pct`,
 `atingimento` nos meses encerrados do período, ordenados pelo maior desvio absoluto).
 
-Na visão `recebimento`, as séries usam o mês previsto de recebimento e o valor líquido de descontos.
+Na visão `recebimento`, as séries usam o mês previsto de recebimento e o valor líquido de descontos. A origem `recebido` (só nesta visão) traz os recebimentos efetivos; a linha `faturado` passa a carregar só o saldo ainda não recebido.
 
 ## Versões congeladas
 

@@ -1,0 +1,54 @@
+{% extends "base.html" %}{% load formatos campos %}
+{% block titulo %}Pendências de faturamento{% endblock %}
+{% block conteudo %}
+<div class="cab"><div><h1>Pendências de faturamento{% ajuda "pendencias" %}</h1>
+  <p class="mut">Do BM aprovado até o recebimento. Nada aqui é digitado de novo: os valores vêm do BM aprovado.</p></div></div>
+
+<div class="cards">
+  {% for chave, rotulo, itens in etapas %}<div class="card{% if chave == 'aguardando_nf' and itens %} destaque{% endif %}"><span>{{ rotulo }}</span><b>{{ itens|length }}</b></div>{% endfor %}
+  <div class="card"><span>A faturar (aprovado, sem NF)</span><b>R$ {{ total_a_faturar|brl0 }}</b></div>
+  <div class="card"><span>NFs a receber{% ajuda "saldo_a_receber" %}</span><b>R$ {{ total_a_receber|brl0 }}</b></div>
+</div>
+
+{% for chave, rotulo, itens in etapas %}
+<section class="painel">
+  <h2>{{ rotulo }} <small class="mut">({{ itens|length }})</small></h2>
+  {% if itens %}
+  <div class="tabela"><table class="compacta">
+    <thead><tr><th>Contrato</th><th>Cliente</th><th>Pedido</th><th>BM</th><th>Competência{% ajuda "competencia" %}</th>
+      <th class="n">Medição (R$)</th><th class="n">Retenção</th><th class="n">Amortização</th><th class="n">Desc. direto</th>
+      <th class="n">Líquido p/ NF (R$)</th><th class="n">Faturado</th><th class="n">A faturar{% ajuda "a_faturar_bm" %}</th>
+      <th>Empresa</th><th>NF prevista{% ajuda "data_prevista_nf" %}</th><th></th></tr></thead>
+    <tbody>{% for p in itens %}{% with b=p.bm %}<tr>
+      <td><a href="{% url 'contrato' b.contrato.pk %}">{{ b.contrato.codigo }}</a></td><td>{{ b.contrato.cliente.razao_social }}</td>
+      <td>{{ b.contrato.pedido_compra|default:"—" }}</td><td><a href="{% url 'bm' b.pk %}">{{ b.rotulo }}</a></td><td>{{ b.competencia|date:"m/Y" }}</td>
+      <td class="n">{{ b.medicao_aprovada|brl }}</td><td class="n">{{ b.retencao|brl }}</td><td class="n">{{ b.amortizacao|brl }}</td><td class="n">{{ b.desconto_direto|brl }}</td>
+      <td class="n"><b>{{ p.total|brl }}</b></td><td class="n">{{ p.faturado|brl }}</td><td class="n">{{ p.saldo|brl }}</td>
+      <td>{% for s in p.saldos %}{% if s.saldo > 0 %}<small>{{ s.empresa.nome }}: {{ s.saldo|brl }}</small><br>{% endif %}{% empty %}—{% endfor %}</td>
+      <td>{% if b.data_prevista_faturamento %}{{ b.data_prevista_faturamento|date:"d/m/Y" }}{% else %}<span class="mut">padrão</span>{% endif %}</td>
+      <td>{% if chave == "aguardando_liberacao" %}<a class="btn mini" href="{% url 'bm' b.pk %}">liberar</a>
+          {% elif chave == "aguardando_nf" or chave == "parcial" %}{% if pode.lancar_faturamento %}<a class="btn mini ok" href="{% url 'bm' b.pk %}#nf">registrar NF</a>{% endif %}
+          {% else %}<a class="btn mini" href="{% url 'bm' b.pk %}">ver</a>{% endif %}</td>
+    </tr>{% endwith %}{% endfor %}</tbody>
+  </table></div>
+  {% else %}<p class="vazio">Nenhum BM nesta etapa.</p>{% endif %}
+</section>
+{% endfor %}
+
+<section class="painel">
+  <h2>NFs emitidas aguardando recebimento <small class="mut">({{ nfs|length }})</small></h2>
+  {% if nfs %}
+  <div class="tabela"><table class="compacta">
+    <thead><tr><th>Contrato</th><th>Cliente</th><th>NF</th><th>Empresa</th><th>Competência</th><th class="n">Valor NF (R$)</th>
+      <th class="n">Descontos</th><th class="n">Recebido</th><th class="n">A receber</th><th>Vencimento previsto</th><th></th></tr></thead>
+    <tbody>{% for nf in nfs %}<tr>
+      <td><a href="{% url 'contrato' nf.contrato.pk %}?aba=faturamento">{{ nf.contrato.codigo }}</a></td><td>{{ nf.contrato.cliente.razao_social }}</td>
+      <td>{{ nf.numero|default:"s/ nº" }}</td><td>{{ nf.empresa.nome }}</td><td>{{ nf.competencia|date:"m/Y" }}</td>
+      <td class="n">{{ nf.valor|brl }}</td><td class="n">{{ nf.descontos|brl }}</td><td class="n">{{ nf.recebido|brl }}</td><td class="n"><b>{{ nf.saldo_a_receber|brl }}</b></td>
+      <td>{{ nf.vencimento|date:"d/m/Y" }}{% if nf.vencimento < hoje %} <span class="selo st-devolvido">vencida</span>{% endif %}</td>
+      <td>{% if pode.registrar_recebimento %}<form method="post" action="{% url 'receber_nf' nf.pk %}" style="display:flex;gap:4px">{% csrf_token %}<input type="hidden" name="volta" value="{% url 'pendencias_faturamento' %}"><input type="date" name="data" value="{{ hoje|date:'Y-m-d' }}" aria-label="Data do recebimento" style="width:130px"><input name="valor" data-formato="moeda" placeholder="{{ nf.saldo_a_receber|num_campo }}" aria-label="Valor recebido (vazio = saldo)" style="width:110px"><button class="btn mini ok">receber</button></form>{% endif %}</td>
+    </tr>{% endfor %}</tbody>
+  </table></div>
+  {% else %}<p class="vazio">Nenhuma NF com valor a receber.</p>{% endif %}
+</section>
+{% endblock %}

@@ -1,7 +1,8 @@
 """Previsão de faturamento e recebimento.
 
 Cada valor carrega a sua origem, para separar o que é firme do que é estimativa:
-  faturado        NF emitida (NotaFiscal válida)
+  recebido        recebimento efetivo de NF (só na visão de recebimento; D35)
+  faturado        NF emitida (NotaFiscal válida); na visão de recebimento, só o saldo ainda não recebido
   bm_aprovado     parte do BM aprovado/liberado ainda sem NF (saldo a faturar) — firme, vira NF
   bm_em_aprovacao BM em rascunho, revisão interna ou com o cliente — provável
   projecao        projeção lançada à mão (estimativa)
@@ -18,19 +19,20 @@ from decimal import Decimal
 from django.conf import settings
 
 from dominio import calculos as calc
-from faturamento.models import AlocacaoNF, Lancamento, NotaFiscal
+from faturamento.models import AlocacaoNF, Lancamento, NotaFiscal, Recebimento
 from medicoes import servicos as bm_servicos
 from medicoes.models import BM
 
 ZERO = Decimal("0")
 ORIGENS = [
+    ("recebido", "Recebido"),
     ("faturado", "Faturado (NF emitida)"),
     ("bm_aprovado", "BM aprovado, NF a emitir"),
     ("bm_em_aprovacao", "BM em aprovação"),
     ("projecao", "Projeção"),
     ("projecao_a_reprogramar", "Projeção a reprogramar"),
 ]
-FIRMES = {"faturado", "bm_aprovado"}
+FIRMES = {"recebido", "faturado", "bm_aprovado"}
 NAO_SOMAM = {"projecao_substituida", "bm_rascunho"}
 ROTULO = dict(ORIGENS) | {"projecao_substituida": "Projeção substituída pelo BM",
                           "bm_rascunho": "BM em rascunho (não soma; vale a projeção)"}
@@ -94,8 +96,11 @@ def linhas_do_contrato(contrato):
 
     # Valor que cada mês já tem em BM (fora rascunho): é o que abate a projeção daquele mês.
     cobertura = defaultdict(lambda: ZERO)
+    def mes_do_bm(b):  # data prevista da NF, quando informada, move o BM na previsão (D36)
+        return mes(b.data_prevista_faturamento) if b.data_prevista_faturamento else mes(b.competencia)
+
     for b in bms:
-        m = mes(b.competencia)
+        m = mes_do_bm(b)
         if b.status == BM.Status.RASCUNHO:
             valor = calc.dinheiro(bm_servicos.resumo_financeiro(b).liquido)
             linhas.append(Linha(contrato, "bm_rascunho", m, f"{b.rotulo} · rascunho", valor, valor,
@@ -108,19 +113,24 @@ def linhas_do_contrato(contrato):
             if saldo > 0:
                 rotulo = "saldo a faturar" if alocado[b.pk] else b.get_status_display().lower()
                 linhas.append(Linha(contrato, "bm_aprovado", m, f"{b.rotulo} · {rotulo}", saldo, saldo,
-                                    data_recebimento(contrato, m), b))
+                                    data_recebimento(contrato, m, b.data_prevista_faturamento), b))
             continue
         valor = calc.dinheiro(bm_servicos.resumo_financeiro(b).liquido)
         cobertura[m] += valor
         linhas.append(Linha(contrato, "bm_em_aprovacao", m, f"{b.rotulo} · {b.get_status_display().lower()}",
-                            valor, valor, data_recebimento(contrato, m), b))
-    meses_com_bm = {mes(b.competencia) for b in bms if b.status != BM.Status.RASCUNHO}
+                            valor, valor, data_recebimento(contrato, m, b.data_prevista_faturamento), b))
+    meses_com_bm = {mes_do_bm(b) for b in bms if b.status != BM.Status.RASCUNHO}
 
-    for nf in contrato.notas.filter(status=NotaFiscal.Status.EMITIDA).order_by("competencia", "id"):
+    for nf in (contrato.notas.filter(status=NotaFiscal.Status.EMITIDA).prefetch_related("recebimentos")
+               .order_by("competencia", "id")):
         quando = nf.data_recebimento or data_recebimento(contrato, nf.competencia, nf.data_emissao)
         desc = nf.descricao or (f"NF {nf.numero}" if nf.numero else "NF")
         linhas.append(Linha(contrato, "faturado", mes(nf.competencia), desc, calc.dinheiro(nf.valor),
-                            calc.dinheiro(nf.valor_receber), quando, nf))
+                            calc.dinheiro(nf.saldo_a_receber), quando, nf, nf.saldo_a_receber <= 0))
+        for r in nf.recebimentos.all():
+            if r.status == Recebimento.Status.VALIDO:  # faturamento zero: só aparece na visão de recebimento
+                linhas.append(Linha(contrato, "recebido", mes(nf.competencia), f"{desc} · recebido", ZERO,
+                                    calc.dinheiro(r.valor), r.data, r, True))
 
     for l in contrato.lancamentos.filter(tipo=Lancamento.Tipo.PROJECAO).order_by("competencia", "id"):
         fat, receber = calc.dinheiro(l.valor_nf), calc.dinheiro(l.valor_receber)

@@ -137,26 +137,28 @@
     <div class="card"><span>Projeção e BM em aprovação</span><b>R$ {{ tot_fat.projecao|brl0 }}</b></div>
   </div>
   <div class="tabela" style="margin-bottom:16px"><table class="compacta">
-    <thead><tr><th>Mês</th><th>Origem</th><th>Descrição</th><th class="n">Faturamento (R$)</th><th class="n">Recebimento (R$)</th><th>Recebe em</th><th></th></tr></thead>
+    <thead><tr><th>Mês</th><th>Origem</th><th>Descrição</th><th class="n">Faturamento (R$)</th><th class="n">A receber / recebido (R$){% ajuda "saldo_a_receber" %}</th><th>Recebe em</th><th></th></tr></thead>
     <tbody>{% for l in linhas_fat %}<tr><td>{{ l.competencia|date:"m/Y" }}</td><td><span class="parte o-{{ l.origem }}" style="border-right:0;border-left:3px solid var(--c);padding-left:6px">{{ l.rotulo }}</span></td>
       <td>{{ l.descricao }}{% if l.ref.obs_descontos %}<br><small class="mut">descontos: {{ l.ref.obs_descontos }}</small>{% endif %}{% if l.origem == "faturado" %}<br><small class="mut">{% if l.ref.numero %}NF {{ l.ref.numero }} · {% endif %}{{ l.ref.empresa.nome }}</small>{% endif %}</td>
       <td class="n">{{ l.faturamento|brl }}</td><td class="n">{{ l.recebimento|brl }}</td><td>{{ l.data_recebimento|date:"d/m/Y" }}{% if l.recebido %} ✓{% endif %}</td>
       <td>{% if pode.lancar_faturamento and l.ref.tipo == "projecao" %}<form method="post" action="{% url 'excluir_lancamento' l.ref.pk %}">{% csrf_token %}<button class="btn mini perigo" title="Remover projeção">remover</button></form>{% endif %}
-        {% if pode.lancar_faturamento and l.origem == "faturado" %}<form method="post" action="{% url 'cancelar_nf' l.ref.pk %}" style="display:flex;gap:4px">{% csrf_token %}<input name="motivo" placeholder="motivo" required style="width:110px" aria-label="Motivo do cancelamento"><button class="btn mini perigo" title="Cancelar NF">cancelar NF</button></form>{% endif %}</td></tr>
+        {% if pode.lancar_faturamento and l.origem == "faturado" %}<form method="post" action="{% url 'cancelar_nf' l.ref.pk %}" style="display:flex;gap:4px">{% csrf_token %}<input name="motivo" placeholder="motivo" required style="width:110px" aria-label="Motivo do cancelamento"><button class="btn mini perigo" title="Cancelar NF">cancelar NF</button></form>{% endif %}
+        {% if pode.registrar_recebimento and l.origem == "faturado" and l.recebimento > 0 %}<form method="post" action="{% url 'receber_nf' l.ref.pk %}" style="display:flex;gap:4px;margin-top:4px">{% csrf_token %}<input type="date" name="data" value="{% now 'Y-m-d' %}" aria-label="Data do recebimento" style="width:130px"><input name="valor" data-formato="moeda" placeholder="{{ l.recebimento|num_campo }}" aria-label="Valor recebido (vazio = saldo)" style="width:110px"><button class="btn mini ok" title="Registrar recebimento (vazio = saldo inteiro)">receber</button></form>{% endif %}
+        {% if pode.registrar_recebimento and l.origem == "recebido" %}<form method="post" action="{% url 'estornar_recebimento' l.ref.pk %}" style="display:flex;gap:4px">{% csrf_token %}<input name="motivo" placeholder="motivo" required style="width:110px" aria-label="Motivo do estorno"><button class="btn mini perigo">estornar</button></form>{% endif %}</td></tr>
     {% empty %}<tr><td colspan="7" class="vazio">Nenhum faturamento ou projeção lançado.</td></tr>{% endfor %}</tbody>
   </table></div>
   {% if pode.lancar_faturamento %}
   <form class="painel" method="post" action="{% url 'lancar_faturamento' c.pk %}">{% csrf_token %}
     <h2>Lançar</h2>
     <div class="form-linha">
-      <label>Tipo<select name="tipo"><option value="projecao">Projeção</option><option value="faturado">NF emitida</option><option value="adiantamento">NF de adiantamento</option></select></label>
+      <label>Tipo<select name="tipo"><option value="projecao">Projeção</option><option value="faturado"{% if bm_pre %} selected{% endif %}>NF emitida</option><option value="adiantamento">NF de adiantamento</option></select></label>
       <label>Empresa (NF)<select name="empresa">{% for e in empresas_nf %}<option value="{{ e.pk }}">{{ e.nome }}</option>{% endfor %}</select></label>
-      {% campo_competencia "competencia" None "Competência" "Mês de faturamento da NF ou da projeção." %}
+      {% campo_competencia "competencia" bm_pre.competencia "Competência" "Mês de faturamento da NF ou da projeção." %}
       <label>Descrição<input name="descricao" placeholder="ex.: Montagem 30%" style="width:220px"></label>
-      <label>Valor da NF (R$)<input class="med" name="valor_nf" data-formato="moeda" inputmode="decimal" required style="width:130px"></label>
+      <label>Valor da NF (R$)<input class="med" name="valor_nf" data-formato="moeda" inputmode="decimal" required style="width:130px"{% if bm_pre_saldo %} value="{{ bm_pre_saldo|num_campo }}"{% endif %}></label>
       <label>Descontos no recebimento (R$)<input class="med" name="descontos" data-formato="moeda" inputmode="decimal" value="0" style="width:130px"></label>
       <label>Motivo dos descontos<input name="obs_descontos" placeholder="adiantamento, retenção, impostos" style="width:200px"></label>
-      <label>BM desta NF<select name="bm"><option value="">—</option>{% for b, saldo in bms_a_faturar %}<option value="{{ b.pk }}">{{ b.rotulo }} · {{ b.competencia|date:"m/Y" }} · a faturar R$ {{ saldo|brl }}</option>{% endfor %}</select></label>
+      <label>BM desta NF<select name="bm"><option value="">—</option>{% for b, saldo in bms_a_faturar %}<option value="{{ b.pk }}"{% if bm_pre and b.pk == bm_pre.pk %} selected{% endif %}>{{ b.rotulo }} · {{ b.competencia|date:"m/Y" }} · a faturar R$ {{ saldo|brl }}</option>{% endfor %}</select></label>
       <label>Nº NF<input name="numero_nf" style="width:90px"></label>
       <label>Data NF<input type="date" name="data_nf"></label>
       <button class="btn p">Lançar</button>

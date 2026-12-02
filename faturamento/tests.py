@@ -293,3 +293,91 @@ class PainelExecutivo(TestCase):
         self.assertNotIn("custo_orcado", dados)  # margem e custo nunca vão no painel de faturamento
         self.client.force_login(self.pcp)
         self.assertEqual(self.client.get("/faturamento/?formato=json").status_code, 403)
+
+
+class FluxoBMFaturamentoRecebimento(TestCase):
+    """Testes de uso, entrega 2: BM aprovado → pendências → NF → recebimento, sem redigitar (itens 5 e 7)."""
+
+    def setUp(self):
+        montar(self)
+
+    def _aprovado(self, competencia, medidas, liberar=True):
+        b = bm.criar_bm(self.contrato, competencia, self.pcp)
+        bm.salvar_avanco(b, medidas, self.pcp)
+        for acao, quem in (("enviar_revisao", self.pcp), ("enviar_cliente", self.gestor), ("aprovar", self.gestor)):
+            b, _ = bm.transicionar(b, acao, quem)
+        if liberar:
+            b, _ = bm.transicionar(b, "liberar", self.gestor)
+        return b
+
+    def test_bm_aprovado_aparece_nas_pendencias_por_etapa(self):
+        a = self._aprovado(date(2026, 9, 1), {self.itens["1.1"].pk: 10}, liberar=False)
+        grupos, _ = notas.pendencias([self.contrato])
+        self.assertEqual([p.bm for p in grupos["aguardando_liberacao"]], [a])
+        a, _ = bm.transicionar(a, "liberar", self.gestor)
+        grupos, _ = notas.pendencias([self.contrato])
+        self.assertEqual([p.bm for p in grupos["aguardando_nf"]], [a])
+        notas.emitir_nf(self.contrato, self.financeiro, empresa=self.empresa, valor=D("1000"),
+                        competencia=date(2026, 9, 1), alocacoes=[(a, D("1000"))])
+        grupos, _ = notas.pendencias([self.contrato])
+        self.assertEqual(grupos["parcial"][0].saldo, a.liquido - D("1000"))
+        self.client.force_login(self.financeiro)
+        r = self.client.get("/faturamento/pendencias/")
+        self.assertEqual(r.status_code, 200)
+        self.assertContains(r, a.rotulo)
+        self.client.force_login(self.pcp)
+        self.assertEqual(self.client.get("/faturamento/pendencias/").status_code, 403)
+
+    def test_nf_registrada_na_pagina_do_bm_com_valor_do_bm(self):
+        a = self._aprovado(date(2026, 9, 1), {self.itens["1.1"].pk: 10})
+        self.client.force_login(self.financeiro)
+        self.client.post(f"/bms/{a.pk}/nf/", {f"nf{self.bloco.pk}_numero": "321", f"nf{self.bloco.pk}_data": "2026-09-28"})
+        nf = NotaFiscal.objects.get(numero="321")
+        self.assertEqual((nf.valor, nf.competencia), (a.liquido, date(2026, 9, 1)))
+        self.assertEqual(notas.saldo_a_faturar(a), D("0"))
+
+    def test_recebimento_parcial_estorno_e_cancelamento_bloqueado(self):
+        a = self._aprovado(date(2026, 9, 1), {self.itens["1.1"].pk: 10})
+        nf = notas.emitir_nf(self.contrato, self.financeiro, empresa=self.empresa, valor=a.liquido,
+                             competencia=date(2026, 9, 1), descontos=D("100"), alocacoes=[(a, a.liquido)])
+        r1 = notas.registrar_recebimento(nf, self.financeiro, data=date(2026, 10, 20), valor=D("1000"))
+        nf.refresh_from_db()
+        self.assertEqual(nf.saldo_a_receber, a.liquido - D("100") - D("1000"))
+        with self.assertRaises(RegraViolada):  # acima do saldo
+            notas.registrar_recebimento(nf, self.financeiro, data=date(2026, 10, 21), valor=nf.saldo_a_receber + 1)
+        with self.assertRaises(RegraViolada):  # NF com recebimento não se cancela
+            notas.cancelar_nf(nf, self.financeiro, "erro")
+        from django.core.exceptions import PermissionDenied
+        with self.assertRaises(PermissionDenied):  # gestor não dá baixa
+            notas.registrar_recebimento(nf, self.gestor, data=date(2026, 10, 21), valor=D("1"))
+        notas.estornar_recebimento(r1, self.financeiro, "lançado em duplicidade")
+        nf.refresh_from_db()
+        self.assertEqual(nf.saldo_a_receber, a.liquido - D("100"))
+        notas.cancelar_nf(nf, self.financeiro, "agora pode")
+
+    def test_previsao_e_painel_separam_recebido_e_a_receber_sem_duplicar(self):
+        from faturamento import painel
+        a = self._aprovado(date(2026, 9, 1), {self.itens["1.1"].pk: 10})
+        nf = notas.emitir_nf(self.contrato, self.financeiro, empresa=self.empresa, valor=a.liquido,
+                             competencia=date(2026, 9, 1), alocacoes=[(a, a.liquido)])
+        notas.registrar_recebimento(nf, self.financeiro, data=date(2026, 10, 15), valor=D("1000"))
+        linhas = servicos.linhas_do_contrato(self.contrato)
+        fat = sum(l.faturamento for l in linhas if l.soma)
+        rec = sum(l.recebimento for l in linhas if l.soma and l.origem in ("faturado", "recebido"))
+        self.assertEqual(fat, a.liquido)  # o recebimento não entra de novo no faturamento
+        self.assertEqual(rec, a.liquido)  # recebido + a receber = valor da NF
+        f = painel.financeiro_do_contrato(self.contrato, date(2026, 11, 1))
+        self.assertEqual((f.recebido, f.saldo_a_receber), (D("1000.00"), a.liquido - D("1000")))
+        painel.congelar(self.org, "R00", self.financeiro, baseline=True)
+        d = painel.desempenho([self.contrato, self.outro], [date(2026, 10, 1)], "recebimento", hoje=date(2026, 11, 1))
+        self.assertEqual(d.meses[0].realizado, D("1000.00"))
+
+    def test_data_prevista_da_nf_move_o_bm_na_previsao(self):
+        a = self._aprovado(date(2026, 9, 1), {self.itens["1.1"].pk: 10})
+        notas.definir_data_prevista(a, self.financeiro, date(2026, 11, 5))
+        linha = next(l for l in servicos.linhas_do_contrato(self.contrato) if l.origem == "bm_aprovado")
+        self.assertEqual(linha.competencia, date(2026, 11, 1))
+        self.assertGreater(linha.data_recebimento, date(2026, 11, 5))
+        from django.core.exceptions import PermissionDenied
+        with self.assertRaises(PermissionDenied):
+            notas.definir_data_prevista(a, self.pcp, None)

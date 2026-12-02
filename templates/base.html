@@ -25,7 +25,8 @@
       <a href="{% url 'contratos' %}" class="{% if r == 'contratos' or r == 'contrato' or r == 'importar_eap' or r == 'previa_eap' %}ativo{% endif %}"><svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7h6l2 2h10v11H3z"/><path d="M3 7V4h7l2 3h7"/></svg>Contratos</a>
       <a href="{% url 'bms' %}" class="{% if r == 'bms' or r == 'bm' %}ativo{% endif %}"><svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="4" width="14" height="17" rx="2"/><path d="M9 4V2h6v2M9 10h6m-6 4h6m-6 4h3"/></svg>Boletins de medição</a>
       {% if pode.ver_previsao %}<a href="{% url 'previsao' %}" class="{% if r == 'previsao' and request.GET.visao != 'recebimento' %}ativo{% endif %}"><svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20V5m0 15h16M8 16v-5m5 5V7m5 9V4"/></svg>Previsão de faturamento</a>
-      <a href="{% url 'previsao' %}?visao=recebimento" class="{% if r == 'previsao' and request.GET.visao == 'recebimento' %}ativo{% endif %}"><svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="6" width="18" height="14" rx="2"/><path d="M3 10h18m-5 5h2M7 15h4"/></svg>Previsão de recebimento</a>{% endif %}
+      <a href="{% url 'previsao' %}?visao=recebimento" class="{% if r == 'previsao' and request.GET.visao == 'recebimento' %}ativo{% endif %}"><svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="6" width="18" height="14" rx="2"/><path d="M3 10h18m-5 5h2M7 15h4"/></svg>Previsão de recebimento</a>
+      <a href="{% url 'pendencias_faturamento' %}" class="{% if r == 'pendencias_faturamento' %}ativo{% endif %}"><svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4h14v16H5z"/><path d="M9 9h6M9 13h6M9 17h3"/></svg>Pendências de faturamento</a>{% endif %}
       <div class="grupo">Próximas etapas</div>
       <span>Gestão de custos <small>etapa 4</small></span>
       <span>Aditivos e pleitos <small>etapa 2</small></span>

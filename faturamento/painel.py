@@ -21,7 +21,7 @@ from contratos.models import Contrato
 from core.permissoes import exigir
 from dominio import calculos as calc
 from dominio.calculos import RegraViolada
-from faturamento.models import NotaFiscal, PrevisaoVersao, PrevisaoVersaoLinha
+from faturamento.models import NotaFiscal, PrevisaoVersao, PrevisaoVersaoLinha, Recebimento
 from faturamento.servicos import linhas_do_contrato, mes, montar, somar_meses
 
 ZERO = Decimal("0")
@@ -62,6 +62,9 @@ class Financeiro:
     adiantamento_a_amortizar: Decimal = ZERO
     retencoes_a_liberar: Decimal = ZERO
     a_receber_estimado: Decimal = ZERO
+    recebido: Decimal = ZERO
+    saldo_a_receber: Decimal = ZERO
+    a_receber_vencido: Decimal = ZERO
     proximo_faturamento_mes: date | None = None
     proximo_faturamento_valor: Decimal = ZERO
     encerramento_previsto: date | None = None
@@ -119,8 +122,12 @@ def financeiro_do_contrato(contrato, hoje: date | None = None, linhas=None) -> F
     f.adiantamento_a_amortizar = calc.dinheiro(ind.adiantamento - ind.amortizado)
     f.retencoes_a_liberar = ind.retido
     dia = timezone.localdate()
-    f.a_receber_estimado = calc.dinheiro(sum((l.recebimento for l in linhas if l.origem == "faturado"
-                                              and l.data_recebimento and l.data_recebimento >= dia), ZERO))
+    abertas = [l for l in linhas if l.origem == "faturado"]  # recebimento = saldo ainda não recebido da NF
+    f.recebido = calc.dinheiro(sum((l.recebimento for l in linhas if l.origem == "recebido"), ZERO))
+    f.saldo_a_receber = calc.dinheiro(sum((l.recebimento for l in abertas), ZERO))
+    f.a_receber_vencido = calc.dinheiro(sum((l.recebimento for l in abertas
+                                             if l.data_recebimento and l.data_recebimento < dia), ZERO))
+    f.a_receber_estimado = calc.dinheiro(f.saldo_a_receber - f.a_receber_vencido)
 
     por_mes = defaultdict(lambda: ZERO)
     for l in linhas:
@@ -243,7 +250,11 @@ def desempenho(contratos, meses: list, visao: str = "faturamento", hoje: date | 
                                              competencia__gte=meses[0], competencia__lte=meses[-1])
                    .values("contrato_id", "competencia").annotate(t=Sum("valor"))):
             realizado_c[(nf["contrato_id"], nf["competencia"].replace(day=1))] += nf["t"]
-    # recebimento realizado: sem baixa (D29) não há dado; fica None
+    else:  # recebimento realizado: baixas registradas (D35), pelo mês da data de recebimento
+        for r in (Recebimento.objects.filter(nf__contrato_id__in=ids, status=Recebimento.Status.VALIDO,
+                                             data__gte=meses[0], data__lt=somar_meses(meses[-1], 1))
+                  .values("nf__contrato_id", "data", "valor")):
+            realizado_c[(r["nf__contrato_id"], r["data"].replace(day=1))] += r["valor"]
 
     def soma(serie, m):
         return calc.dinheiro(sum((serie.get((i, m), ZERO) for i in ids), ZERO))
@@ -256,7 +267,7 @@ def desempenho(contratos, meses: list, visao: str = "faturamento", hoje: date | 
         vigente = _versao_no_inicio(versoes, m)
         b, p = soma(series[base.pk], m), soma(series[vigente.pk], m)
         fc = calc.dinheiro(sum((forecast_c[(i, m)] for i in ids), ZERO))
-        r = calc.dinheiro(sum((realizado_c[(i, m)] for i in ids), ZERO)) if visao == "faturamento" else None
+        r = calc.dinheiro(sum((realizado_c[(i, m)] for i in ids), ZERO))
         desvio = desvio_pct = ating = ating_parcial = desvio_b = None
         if r is not None and estado == "encerrado":
             desvio, desvio_pct, ating = calc.desempenho(p, r)

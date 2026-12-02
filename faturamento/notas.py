@@ -14,7 +14,7 @@ from django.utils import timezone
 from core.permissoes import exigir
 from dominio import calculos as calc
 from dominio.calculos import RegraViolada
-from faturamento.models import AlocacaoNF, NotaFiscal
+from faturamento.models import AlocacaoNF, NotaFiscal, Recebimento
 from medicoes import servicos as bm_servicos
 from medicoes.models import BM
 
@@ -121,8 +121,95 @@ def cancelar_nf(nf, usuario, motivo: str) -> NotaFiscal:
     nf = NotaFiscal.objects.select_for_update().get(pk=nf.pk)
     if nf.status == NotaFiscal.Status.CANCELADA:
         raise RegraViolada("Esta NF já está cancelada.")
+    if nf.recebimentos.filter(status=Recebimento.Status.VALIDO).exists():
+        raise RegraViolada("Esta NF já tem recebimento registrado. Estorne o recebimento antes de cancelar a NF.")
     if not (motivo or "").strip():
         raise RegraViolada("Informe o motivo do cancelamento.")
     nf.status, nf.cancelada_em, nf.motivo_cancelamento = NotaFiscal.Status.CANCELADA, timezone.now(), motivo[:200]
     nf.save()
     return nf
+
+
+# --- Recebimentos (D35) e data prevista da NF (D36) ------------------------------------------------------
+
+@transaction.atomic
+def registrar_recebimento(nf, usuario, *, data: date, valor, observacao: str = "") -> Recebimento:
+    """Baixa total ou parcial de uma NF emitida. Não passa do saldo a receber (NF − descontos − já recebido)."""
+    exigir(usuario, "registrar_recebimento")
+    nf = NotaFiscal.objects.select_for_update().get(pk=nf.pk)
+    if not nf.valida:
+        raise RegraViolada("NF cancelada não recebe pagamento.")
+    valor = _valor(valor, "Valor recebido")
+    saldo = calc.dinheiro(nf.saldo_a_receber)
+    if valor <= 0:
+        raise RegraViolada("O valor recebido precisa ser maior que zero.")
+    if valor > saldo:
+        raise RegraViolada(f"O saldo a receber desta NF é R$ {saldo:,.2f}; o recebimento informado é "
+                           f"R$ {valor:,.2f}.".replace(",", "X").replace(".", ",").replace("X", "."))
+    if data is None:
+        raise RegraViolada("Informe a data do recebimento.")
+    return Recebimento.objects.create(nf=nf, data=data, valor=valor, observacao=(observacao or "")[:200])
+
+
+@transaction.atomic
+def estornar_recebimento(recebimento, usuario, motivo: str) -> Recebimento:
+    exigir(usuario, "registrar_recebimento")
+    r = Recebimento.objects.select_for_update().get(pk=recebimento.pk)
+    if r.status == Recebimento.Status.ESTORNADO:
+        raise RegraViolada("Este recebimento já foi estornado.")
+    if not (motivo or "").strip():
+        raise RegraViolada("Informe o motivo do estorno do recebimento.")
+    r.status, r.estornado_em, r.motivo_estorno = Recebimento.Status.ESTORNADO, timezone.now(), motivo[:200]
+    r.save()
+    return r
+
+
+def definir_data_prevista(bm, usuario, data: date | None):
+    """Data prevista da NF de um BM (vazio volta ao padrão). Move o BM na previsão de faturamento e recebimento."""
+    exigir(usuario, "lancar_faturamento")
+    if bm.status not in BM.ABERTOS and bm.status not in BM.APROVADOS:
+        raise RegraViolada("Só BM em andamento ou aprovado tem data prevista de NF.")
+    bm.data_prevista_faturamento = data
+    bm.save(update_fields=["data_prevista_faturamento"])
+    return bm
+
+
+@dataclass
+class Pendencia:
+    bm: object
+    etapa: str  # aguardando_liberacao | aguardando_nf | parcial | faturado
+    saldos: list
+    total: Decimal
+    faturado: Decimal
+
+    @property
+    def saldo(self):
+        return calc.dinheiro(self.total - self.faturado)
+
+
+ETAPAS = [
+    ("aguardando_liberacao", "Aprovados aguardando liberação"),
+    ("aguardando_nf", "Liberados aguardando emissão de NF"),
+    ("parcial", "Parcialmente faturados"),
+    ("faturado", "Integralmente faturados"),
+]
+
+
+def pendencias(contratos):
+    """BMs aprovados por etapa do faturamento + NFs com saldo a receber, para a tela de pendências (5.3)."""
+    saida = {e: [] for e, _ in ETAPAS}
+    bms = (BM.objects.filter(contrato__in=contratos, status__in=BM.APROVADOS)
+           .select_related("contrato", "contrato__cliente").order_by("-competencia", "contrato__codigo"))
+    for b in bms:
+        total = calc.dinheiro(b.liquido or ZERO)
+        if b.status != BM.Status.LIBERADO:
+            saida["aguardando_liberacao"].append(Pendencia(b, "aguardando_liberacao", [], total, ZERO))
+            continue
+        saldos = saldos_do_bm(b)
+        faturado = calc.dinheiro(sum((x.faturado for x in saldos), ZERO))
+        etapa = "aguardando_nf" if faturado == 0 else ("parcial" if faturado < total else "faturado")
+        saida[etapa].append(Pendencia(b, etapa, saldos, total, faturado))
+    nfs = [nf for nf in NotaFiscal.objects.filter(contrato__in=contratos, status=NotaFiscal.Status.EMITIDA)
+           .select_related("contrato", "contrato__cliente", "empresa").prefetch_related("recebimentos")
+           .order_by("competencia", "id") if nf.saldo_a_receber > 0]
+    return saida, nfs

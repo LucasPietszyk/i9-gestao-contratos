@@ -65,6 +65,39 @@ class NotaFiscal(Auditado):
     def valor_receber(self):
         return self.valor - self.descontos
 
+    @property
+    def recebido(self):
+        return sum((r.valor for r in self.recebimentos.all() if r.status == Recebimento.Status.VALIDO),
+                   type(self.valor)("0"))
+
+    @property
+    def saldo_a_receber(self):
+        return self.valor_receber - self.recebido if self.valida else type(self.valor)("0")
+
+
+class Recebimento(Auditado):
+    """Recebimento efetivo de uma NF (D35). Parcial permitido; nunca apagado — corrige-se por estorno."""
+
+    class Status(models.TextChoices):
+        VALIDO = "valido", "Válido"
+        ESTORNADO = "estornado", "Estornado"
+
+    nf = models.ForeignKey("NotaFiscal", on_delete=models.PROTECT, related_name="recebimentos")
+    data = models.DateField("data do recebimento")
+    valor = models.DecimalField("valor recebido (R$)", **DINHEIRO)
+    observacao = models.CharField("observação", max_length=200, blank=True)
+    status = models.CharField(max_length=10, choices=Status.choices, default=Status.VALIDO)
+    estornado_em = models.DateTimeField(null=True, blank=True)
+    motivo_estorno = models.CharField(max_length=200, blank=True)
+
+    class Meta:
+        verbose_name = "recebimento"
+        ordering = ["nf", "data", "id"]
+        constraints = [models.CheckConstraint(condition=models.Q(valor__gt=0), name="recebimento_valor_positivo")]
+
+    def contrato_auditoria(self):
+        return self.nf.contrato_id
+
 
 class AlocacaoNF(Auditado):
     """Parte de uma NF que cobre um BM × bloco. Soma das alocações de uma NF de BM = valor da NF."""

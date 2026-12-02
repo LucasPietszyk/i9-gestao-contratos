@@ -71,6 +71,23 @@ def _nfs_do_bm(bm):
     return bm.alocacoes_nf.select_related("nf", "nf__empresa").order_by("nf__competencia", "nf_id")
 
 
+def _faturamento_do_bm(bm):
+    """Saldo a faturar, previsão de recebimento e revisões, para o painel do BM (itens 5 e 6)."""
+    from faturamento import servicos as fat
+    saldos = _saldos_nf(bm)
+    mes_nf = (bm.data_prevista_faturamento or bm.competencia).replace(day=1)
+    prazo, dias = fat._prazo(bm.contrato)
+    revisoes = list(BM.objects.filter(contrato=bm.contrato, numero=bm.numero).order_by("revisao"))
+    motivo_anterior = ""
+    for r in revisoes:  # o motivo de cada revisão é o que fechou a anterior (devolução ou reabertura)
+        r.motivo_revisao = motivo_anterior if r.revisao else ""
+        fechou = r.eventos.filter(para_status__in=("devolvido", "estornado")).order_by("-quando").first()
+        motivo_anterior = fechou.comentario if fechou else ""
+    return {"saldo_nf_total": sum((x.saldo for x in saldos), 0), "revisoes": revisoes,
+            "recebimento_previsto": fat.data_recebimento(bm.contrato, mes_nf, bm.data_prevista_faturamento),
+            "condicao_pagamento": f"{prazo} dias" + (f", pagamento às {', '.join(map(str, dias))}" if dias else "")}
+
+
 def _contexto(request, bm, erros=None, valores=None, obs=None):
     blocos = servicos.blocos_do_contrato(bm.contrato)
     fechamento = servicos.fechamento_blocos(bm) if bm.medicao_aprovada is not None else \
@@ -94,7 +111,7 @@ def _contexto(request, bm, erros=None, valores=None, obs=None):
         "pode_editar": bm.editavel and pode(request.user, "elaborar_bm"),
         "revisoes": bm.contrato.bms.filter(numero=bm.numero).exclude(pk=bm.pk).order_by("revisao"),
         "fechamento": fechamento, "receber": servicos.a_receber_por_empresa(bm, fechamento),
-        "saldos_nf": _saldos_nf(bm), "nfs_do_bm": _nfs_do_bm(bm),
+        "saldos_nf": _saldos_nf(bm), "nfs_do_bm": _nfs_do_bm(bm), **_faturamento_do_bm(bm),
         "tem_direto": any(b.direto for b in blocos), "config": config,
     }
 
@@ -253,3 +270,40 @@ def _nfs_da_liberacao(request, bm):
             obs_descontos=request.POST.get(prefixo + "obs", ""), descricao=f"NF do {bm.rotulo}",
             alocacoes=[(bm, valor)]))
     return criadas
+
+
+@login_required
+@require_POST
+def registrar_nf(request, pk):
+    """NF de um BM já liberado, com os dados do BM pré-preenchidos (item 5.3)."""
+    bm = _bm_ou_404(request.user, pk)
+    if bm.status != BM.Status.LIBERADO:
+        messages.error(request, "Só BM liberado para faturamento recebe NF.")
+        return redirect("bm", pk=pk)
+    try:
+        with transaction.atomic():
+            criadas = _nfs_da_liberacao(request, bm)
+        if not criadas:
+            raise RegraViolada("Preencha o nº ou o valor da NF de pelo menos uma empresa.")
+    except RegraViolada as e:
+        messages.error(request, str(e))
+        return redirect(f"/bms/{pk}/#nf")
+    except (ValueError, ArithmeticError):
+        messages.error(request, "Confira os dados da NF (valor e data).")
+        return redirect(f"/bms/{pk}/#nf")
+    messages.success(request, f"{len(criadas)} NF(s) registrada(s) no {bm.rotulo}.")
+    return redirect("bm", pk=pk)
+
+
+@login_required
+@require_POST
+def datas(request, pk):
+    from faturamento import notas
+    bm = _bm_ou_404(request.user, pk)
+    texto = request.POST.get("data_prevista_faturamento", "").strip()
+    try:
+        notas.definir_data_prevista(bm, request.user, date.fromisoformat(texto) if texto else None)
+        messages.success(request, "Data prevista da NF atualizada na previsão.")
+    except (RegraViolada, ValueError) as e:
+        messages.error(request, str(e) or "Data inválida.")
+    return redirect("bm", pk=pk)
