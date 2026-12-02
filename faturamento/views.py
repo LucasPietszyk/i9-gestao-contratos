@@ -10,6 +10,7 @@ from django.views.decorators.http import require_POST
 
 from contratos.importacao import numero
 from contratos.models import EmpresaFaturadora
+from core import formularios
 from core.permissoes import contrato_ou_404, contratos_visiveis, exigir
 from dominio.calculos import RegraViolada
 from faturamento import notas, painel, servicos
@@ -17,12 +18,9 @@ from faturamento.models import Lancamento, NotaFiscal
 from medicoes.models import BM
 
 
-def _mes(texto, padrao):
-    try:
-        ano, m = (int(x) for x in texto.split("-")[:2])
-        return date(ano, m, 1)
-    except (ValueError, AttributeError):
-        return padrao
+def _mes(dados, nome, padrao):
+    """Competência em qualquer formato aceito (seletores mês/ano, AAAA-MM ou MM/AAAA) — BUG-001."""
+    return formularios.competencia(dados, nome, padrao)
 
 
 @login_required
@@ -31,7 +29,7 @@ def previsao(request):
     visao = request.GET.get("visao", "faturamento")
     visao = visao if visao in ("faturamento", "recebimento") else "faturamento"
     hoje = date.today().replace(day=1)
-    inicio = _mes(request.GET.get("inicio", ""), hoje)
+    inicio = _mes(request.GET, "inicio", hoje)
     try:
         n = max(3, min(18, int(request.GET.get("meses", 7))))
     except ValueError:
@@ -89,9 +87,9 @@ def lancar(request, contrato_pk):
     volta = f"/contratos/{contrato.pk}/?aba=faturamento"
     try:
         tipo = request.POST.get("tipo", "projecao")
-        competencia = _mes(request.POST.get("competencia", ""), None)
+        competencia = _mes(request.POST, "competencia", None)
         if competencia is None:
-            raise ValueError("Informe o mês.")
+            raise ValueError("Informe a competência (mês e ano).")
         valor = numero(request.POST.get("valor_nf", "0"))
         if valor < 0:
             raise ValueError("Valor não pode ser negativo.")

@@ -1,4 +1,4 @@
-{% extends "base.html" %}{% load formatos %}
+{% extends "base.html" %}{% load formatos campos %}
 {% block titulo %}{{ c.codigo }}{% endblock %}
 {% block migalha %}<a href="{% url 'contratos' %}" class="mut">Contratos</a> › <b>{{ c.codigo }}</b>{% endblock %}
 {% block conteudo %}
@@ -79,9 +79,9 @@
         <td><input name="b{{ b.pk }}_nome" value="{{ b.nome }}" style="width:180px"></td>
         <td><select name="b{{ b.pk }}_tipo">{% for v, t in tipos_bloco %}<option value="{{ v }}"{% if b.tipo == v %} selected{% endif %}>{% if v == "proprio" %}Próprio{% else %}Direto{% endif %}</option>{% endfor %}</select></td>
         <td><select name="b{{ b.pk }}_empresa"><option value="">—</option>{% for e in empresas %}<option value="{{ e.pk }}"{% if b.empresa_id == e.pk %} selected{% endif %}>{{ e.nome }}</option>{% endfor %}</select></td>
-        <td class="n"><input class="med" name="b{{ b.pk }}_adiantamento" value="{{ b.valor_adiantamento|num_campo:2 }}" style="width:120px"></td>
-        <td class="n"><input class="med" name="b{{ b.pk }}_amortizacao" value="{{ b.pct_amortizacao|num_campo }}" style="width:70px"></td>
-        <td class="n"><input class="med" name="b{{ b.pk }}_retencao" value="{{ b.pct_retencao|num_campo }}" style="width:70px"></td>
+        <td class="n"><input class="med" name="b{{ b.pk }}_adiantamento" data-formato="moeda" value="{{ b.valor_adiantamento|num_campo:2 }}" style="width:120px"></td>
+        <td class="n"><input class="med" name="b{{ b.pk }}_amortizacao" data-formato="percentual" value="{{ b.pct_amortizacao|num_campo }}" style="width:70px"></td>
+        <td class="n"><input class="med" name="b{{ b.pk }}_retencao" data-formato="percentual" value="{{ b.pct_retencao|num_campo }}" style="width:70px"></td>
         <td><input name="b{{ b.pk }}_rotulo" value="{{ b.rotulo_retencao }}" style="width:220px"></td>
         <td>{% if not b.itens.exists %}<label class="mut"><input type="checkbox" name="b{{ b.pk }}_remover"> remover</label>{% endif %}</td>
       </tr>{% endfor %}
@@ -116,7 +116,7 @@
 {% elif aba == "bm" %}
   {% if pode.elaborar_bm and c.revisao_vigente and not bm_aberto %}
   <form class="painel form-linha" method="post" action="{% url 'bm_novo' c.pk %}">{% csrf_token %}
-    <label>Competência<input type="month" name="competencia" required></label>
+    {% campo_competencia "competencia" competencia_bm "Competência da medição" "Informe o mês e o ano de referência dos serviços medidos." "Serviços executados em novembro de 2026, mesmo que aprovados e faturados em dezembro, pertencem à competência 11/2026." %}
     <button class="btn p">Abrir novo BM</button>
     <span class="mut">O BM nasce com todos os itens da revisão vigente e o acumulado dos BMs aprovados.</span>
   </form>
@@ -151,10 +151,10 @@
     <div class="form-linha">
       <label>Tipo<select name="tipo"><option value="projecao">Projeção</option><option value="faturado">NF emitida</option><option value="adiantamento">NF de adiantamento</option></select></label>
       <label>Empresa (NF)<select name="empresa">{% for e in empresas_nf %}<option value="{{ e.pk }}">{{ e.nome }}</option>{% endfor %}</select></label>
-      <label>Mês<input type="month" name="competencia" required></label>
+      {% campo_competencia "competencia" None "Competência" "Mês de faturamento da NF ou da projeção." %}
       <label>Descrição<input name="descricao" placeholder="ex.: Montagem 30%" style="width:220px"></label>
-      <label>Valor da NF (R$)<input class="med" name="valor_nf" inputmode="decimal" required style="width:130px"></label>
-      <label>Descontos no recebimento (R$)<input class="med" name="descontos" inputmode="decimal" value="0" style="width:130px"></label>
+      <label>Valor da NF (R$)<input class="med" name="valor_nf" data-formato="moeda" inputmode="decimal" required style="width:130px"></label>
+      <label>Descontos no recebimento (R$)<input class="med" name="descontos" data-formato="moeda" inputmode="decimal" value="0" style="width:130px"></label>
       <label>Motivo dos descontos<input name="obs_descontos" placeholder="adiantamento, retenção, impostos" style="width:200px"></label>
       <label>BM desta NF<select name="bm"><option value="">—</option>{% for b, saldo in bms_a_faturar %}<option value="{{ b.pk }}">{{ b.rotulo }} · {{ b.competencia|date:"m/Y" }} · a faturar R$ {{ saldo|brl }}</option>{% endfor %}</select></label>
       <label>Nº NF<input name="numero_nf" style="width:90px"></label>

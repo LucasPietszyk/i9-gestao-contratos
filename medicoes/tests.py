@@ -322,3 +322,44 @@ class ConcorrenciaPostgres(TransactionTestCase):
         [t.join() for t in threads]
         self.assertEqual(sorted(resultados), ["criado", "recusado"])
         self.assertEqual(BM.objects.filter(contrato=self.contrato).count(), 1)
+
+
+class CompetenciaEmQualquerNavegador(TestCase):
+    """BUG-001: no Safari o campo type=month virava texto e o BM não era criado."""
+
+    def setUp(self):
+        montar(self)
+        self.client.force_login(self.pcp)
+
+    def test_parser_aceita_seletores_iso_e_digitado(self):
+        from core.formularios import competencia
+        self.assertEqual(competencia({"competencia_mes": "11", "competencia_ano": "2026"}), date(2026, 11, 1))
+        self.assertEqual(competencia({"competencia": "2026-11"}), date(2026, 11, 1))
+        self.assertEqual(competencia({"competencia": "11/2026"}), date(2026, 11, 1))
+        self.assertIsNone(competencia({"competencia": "novembro"}))
+        self.assertIsNone(competencia({"competencia_mes": "13", "competencia_ano": "2026"}))
+
+    def test_cria_bm_pelos_seletores_de_mes_e_ano(self):
+        r = self.client.post(f"/bms/novo/{self.contrato.pk}/", {"competencia_mes": "11", "competencia_ano": "2026"})
+        bm_novo = BM.objects.get(contrato=self.contrato)
+        self.assertEqual(bm_novo.competencia, date(2026, 11, 1))
+        self.assertRedirects(r, f"/bms/{bm_novo.pk}/")
+        self.assertEqual(self.client.get(f"/bms/{bm_novo.pk}/").status_code, 200)  # grava e abre
+
+    def test_tela_mostra_seletores_com_mes_atual_e_texto_de_ajuda(self):
+        from django.utils import timezone
+        r = self.client.get(f"/contratos/{self.contrato.pk}/?aba=bm")
+        html = r.content.decode()
+        self.assertIn('name="competencia_mes"', html)
+        self.assertNotIn('type="month"', html)
+        self.assertIn("Competência da medição", html)
+        self.assertIn("Informe o mês e o ano de referência dos serviços medidos.", html)
+        hoje = timezone.localdate()
+        self.assertIn(f'<option value="{hoje.year}" selected>', html)
+
+    def test_erro_preserva_a_competencia_escolhida(self):
+        servicos.criar_bm(self.contrato, date(2026, 10, 1), self.pcp)  # já há BM aberto: a criação falha
+        self.client.post(f"/bms/novo/{self.contrato.pk}/", {"competencia_mes": "3", "competencia_ano": "2027"})
+        html = self.client.get(f"/contratos/{self.contrato.pk}/?aba=bm").content.decode()
+        self.assertNotIn('name="competencia_mes"', html)  # com BM aberto o formulário nem aparece
+        self.assertIn("em andamento", html)

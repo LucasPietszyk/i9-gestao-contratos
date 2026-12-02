@@ -106,7 +106,7 @@ LANGUAGE_CODE = "pt-br"
 TIME_ZONE = "America/Sao_Paulo"
 USE_I18N = True
 USE_TZ = True
-USE_THOUSAND_SEPARATOR = True
+USE_THOUSAND_SEPARATOR = False  # números de formulário e ids nunca levam ponto (2026, não 2.026); exibição usa os filtros brl/num/pct
 
 STATIC_URL = "static/"
 STATICFILES_DIRS = [BASE_DIR / "static"]

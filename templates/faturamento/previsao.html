@@ -1,4 +1,4 @@
-{% extends "base.html" %}{% load formatos static %}
+{% extends "base.html" %}{% load formatos static campos %}
 {% block titulo %}Previsão de {{ visao }}{% endblock %}
 {% block migalha %}<span class="mut">Controladoria / {{ visao|capfirst }}</span>{% endblock %}
 {% block conteudo %}
@@ -6,7 +6,7 @@
 <div class="dashboard-intro"><div><div class="eyebrow">Planejamento financeiro</div><h1>{% if visao == "faturamento" %}Gestão de faturamento{% else %}Previsão de recebimentos{% endif %}</h1><p>Realizado, programação financeira e acompanhamento mensal dos contratos.</p></div></div>
 <div class="finance-toolbar">
 <div class="acoes"><a class="btn {% if visao == 'faturamento' %}p{% endif %}" href="?visao=faturamento&inicio={{ inicio|date:'Y-m' }}&meses={{ n }}">Faturamento (NF)</a><a class="btn {% if visao == 'recebimento' %}p{% endif %}" href="?visao=recebimento&inicio={{ inicio|date:'Y-m' }}&meses={{ n }}">Recebimento (caixa)</a></div>
-<form class="form-linha" method="get"><input type="hidden" name="visao" value="{{ visao }}"><label>Início<input type="month" name="inicio" value="{{ inicio|date:'Y-m' }}"></label><label>Meses<input type="number" name="meses" value="{{ n }}" min="3" max="18" style="width:76px"></label><button class="btn">Atualizar</button></form>
+<form class="form-linha" method="get"><input type="hidden" name="visao" value="{{ visao }}">{% campo_competencia "inicio" inicio "Início" None None False %}<label>Meses<input type="number" name="meses" value="{{ n }}" min="3" max="18" style="width:76px"></label><button class="btn">Atualizar</button></form>
 </div>
 {% if visao == "faturamento" %}
 <section aria-labelledby="carteira-title">

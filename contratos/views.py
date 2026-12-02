@@ -80,6 +80,7 @@ def detalhe(request, pk):
     if aba in ("bm", "resumo"):
         ctx["bms"] = contrato.bms.order_by("-numero", "-revisao")
         ctx["bm_aberto"] = contrato.bms.filter(status__in=BM.ABERTOS).first()
+        ctx["competencia_bm"] = request.session.pop("form_competencia_bm", None)  # preserva após erro
     if aba == "faturamento":
         from faturamento.servicos import linhas_do_contrato
         ctx["linhas_fat"] = linhas_do_contrato(contrato)

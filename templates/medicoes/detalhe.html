@@ -61,14 +61,14 @@
       <td>{% if it.criterio == "quantidade" %}{{ it.quantidade|num }} {{ it.unidade }}{% else %}%{% endif %}</td>
       <td class="n">{{ it.valor|brl }}</td>
       <td class="n">{{ l.anterior_medida|num }}{% if it.criterio == "percentual" %}%{% endif %}</td>
-      <td class="n nowrap">{% if pode_editar %}<input form="grade" class="med" name="m_{{ it.pk }}" inputmode="decimal" autocomplete="off"
+      <td class="n nowrap">{% if pode_editar %}<input form="grade" class="med" name="m_{{ it.pk }}" data-formato="quantidade" inputmode="decimal" autocomplete="off"
             value="{% if valores %}{{ valores|get:it.pk|default_if_none:'' }}{% elif modo == 'acumulado' %}{{ l.acumulado_medida|num_campo }}{% else %}{{ bi.medida_atual|num_campo }}{% endif %}"
             aria-label="Item {{ it.codigo }}">{% if it.criterio == "percentual" %}<span class="mut">%</span>{% endif %}
           <button type="button" class="btn mini cheio" title="Concluir: 100% do item" tabindex="-1">100%</button>
         {% else %}{{ bi.medida_atual|num }}{% if it.criterio == "percentual" %}%{% endif %}{% endif %}</td>
       <td class="n v-periodo">{{ bi.valor_atual|brl }}</td>
       <td class="n v-acum">{{ l.acumulado_valor|brl }}</td><td class="v-pct">{{ l.pct_acumulado|pct }}</td><td class="n v-res">{{ l.residual|brl }}</td>
-      {% if st == "enviado" and pode.registrar_resposta_cliente %}<td class="n"><input form="grade" class="med aceito" name="a_{{ it.pk }}" inputmode="decimal" value="{{ bi.valor_atual|num_campo:2 }}" aria-label="Aceito, item {{ it.codigo }}"></td>
+      {% if st == "enviado" and pode.registrar_resposta_cliente %}<td class="n"><input form="grade" class="med aceito" name="a_{{ it.pk }}" data-formato="quantidade" inputmode="decimal" value="{{ bi.valor_atual|num_campo:2 }}" aria-label="Aceito, item {{ it.codigo }}"></td>
       {% elif totais.aceito is not None %}<td class="n">{{ bi.valor_aceito|brl }}</td><td class="n {% if bi.glosa %}neg{% endif %}">{{ bi.glosa|brl }}</td>{% endif %}
       <td>{% if pode_editar %}<input form="grade" class="obs" name="o_{{ it.pk }}" maxlength="300" value="{% if obs %}{{ obs|get:it.pk|default_if_none:'' }}{% else %}{{ bi.observacao }}{% endif %}" placeholder="ex.: 100% fabricado" aria-label="Observação, item {{ it.codigo }}">{% else %}<small>{{ bi.observacao }}</small>{% endif %}</td>
     </tr>{% endwith %}{% endfor %}
@@ -92,7 +92,7 @@
   {% if pode_editar %}
     <section class="painel no-print">
       <div class="form-linha">
-        <label>Desconto direto: NFs de terceiros sem item no BM (R$)<input form="grade" class="med" name="desconto_direto" id="dd" inputmode="decimal" value="{{ bm.desconto_direto|num_campo:2 }}"></label>
+        <label>Desconto direto: NFs de terceiros sem item no BM (R$)<input form="grade" class="med" name="desconto_direto" data-formato="moeda" id="dd" inputmode="decimal" value="{{ bm.desconto_direto|num_campo:2 }}"></label>
         <button form="grade" class="btn p">Salvar avanço</button>
       </div>
     </section>
@@ -122,8 +122,8 @@
         <tbody>{% for s in saldos_nf %}<tr><td>{{ s.empresa.nome|default:s.bloco.nome }}</td><td class="n">{{ s.saldo|brl }}</td>
           <td><input form="form-acoes" name="nf{{ s.bloco.pk }}_numero" style="width:90px" aria-label="Número da NF, {{ s.empresa.nome }}"></td>
           <td><input form="form-acoes" type="date" name="nf{{ s.bloco.pk }}_data" aria-label="Data da NF"></td>
-          <td><input form="form-acoes" class="med" name="nf{{ s.bloco.pk }}_valor" inputmode="decimal" placeholder="{{ s.saldo|num_campo }}" style="width:130px" aria-label="Valor da NF"></td>
-          <td><input form="form-acoes" class="med" name="nf{{ s.bloco.pk }}_descontos" inputmode="decimal" placeholder="0" style="width:120px" aria-label="Descontos no recebimento"></td>
+          <td><input form="form-acoes" class="med" name="nf{{ s.bloco.pk }}_valor" data-formato="moeda" inputmode="decimal" placeholder="{{ s.saldo|num_campo }}" style="width:130px" aria-label="Valor da NF"></td>
+          <td><input form="form-acoes" class="med" name="nf{{ s.bloco.pk }}_descontos" data-formato="moeda" inputmode="decimal" placeholder="0" style="width:120px" aria-label="Descontos no recebimento"></td>
           <td><input form="form-acoes" name="nf{{ s.bloco.pk }}_obs" placeholder="impostos retidos, retenção" style="width:180px"></td></tr>{% endfor %}</tbody>
       </table></div>
       <p class="mut" style="margin-bottom:0">Com o nº preenchido e o valor em branco, a NF entra pelo valor a faturar. Pode haver mais de uma NF por BM (faturamento parcial): o saldo continua na previsão.</p>

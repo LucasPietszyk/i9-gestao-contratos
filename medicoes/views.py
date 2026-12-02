@@ -9,6 +9,7 @@ from django.shortcuts import redirect, render
 from django.views.decorators.http import require_POST
 
 from contratos.importacao import numero
+from core import formularios
 from core.permissoes import contrato_ou_404, contratos_visiveis, pode
 from dominio.calculos import RegraViolada
 import json
@@ -40,16 +41,15 @@ def lista(request):
 @require_POST
 def novo(request, contrato_pk):
     contrato = contrato_ou_404(request.user, contrato_pk)
-    try:
-        ano, mes = (int(x) for x in request.POST.get("competencia", "").split("-")[:2])
-        competencia = date(ano, mes, 1)
-    except ValueError:
-        messages.error(request, "Informe a competência (mês e ano).")
+    competencia = formularios.competencia(request.POST)
+    if competencia is None:
+        messages.error(request, "Informe a competência da medição (mês e ano).")
         return redirect(f"/contratos/{contrato.pk}/?aba=bm")
     try:
         bm = servicos.criar_bm(contrato, competencia, request.user)
     except RegraViolada as e:
         messages.error(request, str(e))
+        request.session["form_competencia_bm"] = {"mes": competencia.month, "ano": competencia.year}
         return redirect(f"/contratos/{contrato.pk}/?aba=bm")
     messages.success(request, f"{bm.rotulo} criado em rascunho.")
     return redirect("bm", pk=bm.pk)
