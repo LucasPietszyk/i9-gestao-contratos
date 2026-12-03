@@ -5,13 +5,13 @@
 <div class="dashboard-intro"><div><div class="eyebrow">Gestão de Compras</div><h1>Projetos do Omie {% ajuda "projeto_omie" %}</h1><p>Ligação de cada projeto do Omie a um contrato. Projetos sem contrato não são importados (ex.: Fábrica) e a escolha fica salva.</p></div></div>
 {% include "custos/_abas_compras.html" %}
 <form method="post">{% csrf_token %}
-<div class="tabela"><table class="compacta">
+<div class="tabela custos-projetos"><table class="compacta">
   <thead><tr><th>Projeto no Omie</th><th>Contrato</th><th class="n">Pedidos importados</th><th class="n">Valor (R$)</th><th>Última alteração</th></tr></thead>
   <tbody>{% for l in linhas %}<tr>
-    <td><b>{{ l.p.nome }}</b>{% if not l.p.contrato %} <span class="selo st-rascunho">não importado</span>{% endif %}</td>
-    <td>{% if pode_editar and l.editavel %}<select name="proj_{{ l.p.pk }}"><option value="">— não importar —</option>{% for ct in contratos %}<option value="{{ ct.pk }}"{% if l.p.contrato_id == ct.pk %} selected{% endif %}>{{ ct.codigo }} · {{ ct.titulo|truncatechars:36 }}</option>{% endfor %}</select>{% elif l.p.contrato %}{{ l.p.contrato.codigo }}{% if not l.editavel %} <small class="mut">(sem acesso)</small>{% endif %}{% else %}–{% endif %}</td>
-    <td class="n">{{ l.pedidos|default_if_none:"–" }}</td><td class="n" data-money>{% if l.valor %}{{ l.valor|brl }}{% else %}–{% endif %}</td>
-    <td><small class="mut">{{ l.p.atualizado_em|date:"d/m/Y H:i" }} · {{ l.p.atualizado_por|pessoa }}</small></td></tr>
+    <td data-label="Projeto no Omie"><b>{{ l.p.nome }}</b>{% if not l.p.contrato %} <span class="selo st-rascunho">não importado</span>{% endif %}</td>
+    <td data-label="Contrato">{% if pode_editar and l.editavel %}<select name="proj_{{ l.p.pk }}" aria-label="Contrato do projeto {{ l.p.nome }}"><option value="">— não importar —</option>{% for ct in contratos %}<option value="{{ ct.pk }}"{% if l.p.contrato_id == ct.pk %} selected{% endif %}>{{ ct.codigo }} · {{ ct.titulo|truncatechars:36 }}</option>{% endfor %}</select>{% elif l.p.contrato %}{{ l.p.contrato.codigo }}{% if not l.editavel %} <small class="mut">(sem acesso)</small>{% endif %}{% else %}–{% endif %}</td>
+    <td class="n" data-label="Pedidos importados">{{ l.pedidos|default_if_none:"–" }}</td><td class="n" data-label="Valor (R$)">{% if l.valor %}<span data-money>{{ l.valor|brl }}</span>{% else %}–{% endif %}</td>
+    <td data-label="Última alteração"><small class="mut">{{ l.p.atualizado_em|date:"d/m/Y H:i" }} · {{ l.p.atualizado_por|pessoa }}</small></td></tr>
   {% empty %}<tr><td colspan="5" class="vazio">Nenhum projeto ainda. Eles aparecem na primeira importação.</td></tr>{% endfor %}</tbody>
 </table></div>
 {% if pode_editar and linhas %}<div class="acoes" style="margin-top:12px"><button class="btn p">Salvar vínculos</button>
