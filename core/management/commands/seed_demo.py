@@ -66,9 +66,13 @@ class Command(BaseCommand):
 
     @transaction.atomic
     def handle(self, *args, reset=False, **kw):
-        if Organizacao.objects.filter(nome="Empresa Demonstração").exists():
+        existente = Organizacao.objects.filter(nome="Empresa Demonstração").first()
+        if existente:
             if not reset:
-                self.stdout.write("Base de demonstração já existe (use --reset para recriar).")
+                if completar_compras_demo(existente):
+                    self.stdout.write("Base de demonstração já existia: incluídos budget de compras e pedidos fictícios.")
+                else:
+                    self.stdout.write("Base de demonstração já existe (use --reset para recriar).")
                 return
             self.stdout.write("Para recriar, apague o arquivo db.sqlite3 e rode migrate + seed_demo.")
             return
@@ -161,7 +165,7 @@ class Command(BaseCommand):
                                pcp, desconto_direto=Decimal("0"),
                                observacoes={itens["2.3"].pk: "EC-01 pronto, aguardando pintura"})
 
-        compras_demo(org, contrato, c2, cliente, cliente2, usuarios)
+        compras_demo(org, contrato, c2, usuarios)
 
         self.stdout.write(self.style.SUCCESS(
             f"Demonstração criada: {len(USUARIOS)} usuários (senha {SENHA}), 2 contratos, BM1 liberado e BM2 em rascunho,"
@@ -228,30 +232,45 @@ PEDIDOS_DEMO = [
 ]
 
 
-def compras_demo(org, contrato, c2, cliente, cliente2, usuarios):
-    """Gestão de Compras/Custos: segmentos, empresa compradora, budget do DEMO-001 e pedidos dos dois contratos."""
+def completar_compras_demo(org):
+    """Base de demonstração antiga (sem Gestão de Compras): inclui os dados fictícios de compras sem apagar nada.
+    Só age se o DEMO-001 ainda não tem budget nem pedidos. Devolve True se incluiu."""
+    contrato = Contrato.objects.filter(organizacao=org, codigo="DEMO-001").first()
+    c2 = Contrato.objects.filter(organizacao=org, codigo="DEMO-002").first()
+    if contrato is None or c2 is None or contrato.orcamentos_compras.exists() or contrato.pedidos_compra.exists():
+        return False
+    usuarios = {u.username: u for u in User.objects.filter(username__in=["comercial", "suprimentos"])}
+    if len(usuarios) < 2:
+        return False
+    compras_demo(org, contrato, c2, usuarios)
+    return True
+
+
+def compras_demo(org, contrato, c2, usuarios):
+    """Gestão de Compras/Custos: segmentos, empresa compradora, budget do DEMO-001 e pedidos dos dois contratos.
+    Empresa compradora própria da demonstração, para não cruzar com pedidos importados de arquivos reais."""
     from contratos.models import Segmento
     from custos import importacao
     from custos.models import EmpresaCompradora
 
-    alimentos = Segmento.objects.create(organizacao=org, nome="Alimentos")
-    fertilizantes = Segmento.objects.create(organizacao=org, nome="Fertilizantes")
-    cliente.segmento, cliente2.segmento = alimentos, fertilizantes
-    cliente.save()
-    cliente2.save()
-    EmpresaCompradora.objects.create(organizacao=org, nome="I9TMG PROJETOS INDUSTRIAIS")
-    EmpresaCompradora.objects.create(organizacao=org, nome="FORNECEDOR DIRETO EXEMPLO",
-                                     tipo=EmpresaCompradora.Tipo.FATURAMENTO_DIRETO)
-    ContratoMembro.objects.create(contrato=contrato, usuario=usuarios["suprimentos"])
+    for c, nome in ((contrato, "Alimentos"), (c2, "Fertilizantes")):
+        seg, _ = Segmento.objects.get_or_create(organizacao=org, nome=nome)
+        if c.cliente.segmento_id is None:
+            c.cliente.segmento = seg
+            c.cliente.save()
+    EmpresaCompradora.objects.get_or_create(organizacao=org, nome="EMPRESA DEMONSTRACAO")
+    EmpresaCompradora.objects.get_or_create(organizacao=org, nome="FORNECEDOR DIRETO EXEMPLO",
+                                            defaults={"tipo": EmpresaCompradora.Tipo.FATURAMENTO_DIRETO})
+    ContratoMembro.objects.get_or_create(contrato=contrato, usuario=usuarios["suprimentos"])
     previa = importacao.ler_budget(_planilha(BUDGET_DEMO))
     assert not previa["erros"], previa["erros"]
     importacao.gravar_budget(contrato, previa, "", usuarios["comercial"], "budget_demo.xlsx")
-    linhas = [["I9TMG Projetos Industriais - Pedidos de Compra e Importação de Mercadorias - Por Previsão de Entrega"],
+    linhas = [["Empresa Demonstração - Pedidos de Compra e Importação de Mercadorias - Por Previsão de Entrega"],
               CAB_OMIE]
     for sit, apr, prev, forn, num, desc, un, qtd, rec, valor, proj, cod in PEDIDOS_DEMO:
         linhas.append([sit, apr, prev, forn, num, desc, un, qtd, rec, valor, proj, cod, "00.000.000/0001-00"])
     dados = importacao.ler_pedidos(_planilha(linhas))
     assert not dados["erros"], dados["erros"]
-    importacao.gravar_pedidos(org, dados, "I9TMG PROJETOS INDUSTRIAIS",
+    importacao.gravar_pedidos(org, dados, "EMPRESA DEMONSTRACAO",
                               {"DEMO001_Fabricacao": contrato, "DEMO001_Montagem": contrato, "DEMO002_Retrofit": c2},
                               usuarios["suprimentos"], "pedidos_demo.xlsx")
