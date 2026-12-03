@@ -6,13 +6,13 @@
 {% include "custos/_bases.html" with ultimas=ui.ultimas_importacoes %}
 
 <form method="get" class="painel filtros-painel" style="margin-bottom:16px">
-  <div class="form-linha">
-    <label>Contratos<select name="contrato" multiple>{% for c in opcoes.contratos %}<option value="{{ c.pk }}"{% if c.pk|stringformat:"s" in ui.filtros.contratos %} selected{% endif %}>{{ c.codigo }} · {{ c.cliente.razao_social|truncatechars:20 }}</option>{% endfor %}</select></label>
-    <label>Clientes<select name="cliente" multiple>{% for c in opcoes.clientes %}<option value="{{ c.pk }}"{% if c.pk|stringformat:"s" in ui.filtros.clientes %} selected{% endif %}>{{ c.razao_social|truncatechars:30 }}</option>{% endfor %}</select></label>
-    <label>Segmentos<select name="segmento" multiple>{% for s in opcoes.segmentos %}<option value="{{ s.pk }}"{% if s.pk|stringformat:"s" in ui.filtros.segmentos %} selected{% endif %}>{{ s.nome }}</option>{% endfor %}<option value="sem"{% if "sem" in ui.filtros.segmentos %} selected{% endif %}>Sem segmento</option></select></label>
-    <label>Categorias<select name="categoria" multiple>{% for v, t in opcoes.categorias %}<option value="{{ v }}"{% if v in ui.filtros.categorias %} selected{% endif %}>{{ t }}</option>{% endfor %}</select></label>
+  <div class="form-linha custos-filtros-multiplos">
+    <div class="custos-filtro"><label for="filtro-contrato">Contratos</label><select id="filtro-contrato" name="contrato" multiple data-multifiltro>{% for c in opcoes.contratos %}<option value="{{ c.pk }}"{% if c.pk|stringformat:"s" in ui.filtros.contratos %} selected{% endif %}>{{ c.codigo }} · {{ c.cliente.razao_social }}</option>{% endfor %}</select></div>
+    <div class="custos-filtro"><label for="filtro-cliente">Clientes</label><select id="filtro-cliente" name="cliente" multiple data-multifiltro>{% for c in opcoes.clientes %}<option value="{{ c.pk }}"{% if c.pk|stringformat:"s" in ui.filtros.clientes %} selected{% endif %}>{{ c.razao_social }}</option>{% endfor %}</select></div>
+    <div class="custos-filtro"><label for="filtro-segmento">Segmentos</label><select id="filtro-segmento" name="segmento" multiple data-multifiltro>{% for s in opcoes.segmentos %}<option value="{{ s.pk }}"{% if s.pk|stringformat:"s" in ui.filtros.segmentos %} selected{% endif %}>{{ s.nome }}</option>{% endfor %}<option value="sem"{% if "sem" in ui.filtros.segmentos %} selected{% endif %}>Sem segmento</option></select></div>
+    <div class="custos-filtro"><label for="filtro-categoria">Categorias</label><select id="filtro-categoria" name="categoria" multiple data-multifiltro>{% for v, t in opcoes.categorias %}<option value="{{ v }}"{% if v in ui.filtros.categorias %} selected{% endif %}>{{ t }}</option>{% endfor %}</select></div>
   </div>
-  <div class="form-linha" style="margin-top:10px">
+  <div class="form-linha custos-filtros-comparacao">
     <label>Comparar<select name="base">{% for v, t in bases.items %}<option value="{{ v }}"{% if ui.base == v %} selected{% endif %}>{{ t }}</option>{% endfor %}</select></label>
     <label>com<select name="medida">{% for v, t in medidas.items %}<option value="{{ v }}"{% if ui.medida == v %} selected{% endif %}>{{ t }}</option>{% endfor %}</select></label>
     <label>Analisar por<select name="perspectiva">{% for v, t in perspectivas.items %}<option value="{{ v }}"{% if ui.perspectiva == v %} selected{% endif %}>{{ t }}</option>{% endfor %}</select></label>
@@ -20,14 +20,14 @@
   <div class="acoes" style="margin-top:10px">
     <button class="btn p">Aplicar</button> <a class="btn" href="?limpar=1">Limpar filtros</a>
     <a class="btn" href="?{{ consulta }}&formato=xlsx">Exportar Excel</a> <a class="btn" href="?{{ consulta }}&formato=json">Dados (JSON)</a>
-    <span class="mut">{{ ui.contratos|length }} contrato(s) no recorte · Ctrl/⌘ + clique para escolher vários · os filtros ficam guardados enquanto você navega</span>
+    <span class="mut">{{ ui.contratos|length }} contrato(s) no recorte · os filtros ficam guardados enquanto você navega</span>
   </div>
 </form>
 
 {% include "custos/_cards.html" %}
 
 {% with ind=ui.indicadores %}
-<div class="grade2" style="margin-bottom:16px">
+<div class="grade2 custos-alertas">
   <section class="painel"><h2>Risco financeiro</h2><ul style="margin:0;padding-left:18px">
     <li>{{ ind.categorias_acima|length }} categoria(s) acima do budget{% for cn in ind.categorias_acima %}{% if forloop.first %}: {% endif %}{{ cn.valores.rotulo }} (<span data-money>R$ {{ cn.valores.desvio|brl0 }}</span>){% if not forloop.last %}, {% endif %}{% endfor %}</li>
     <li>Compras não previstas: <span data-money>R$ {{ ui.total.nao_previsto|brl0 }}</span>{% for c, v in ind.nao_previstas %}{% if forloop.first %} — {% endif %}<a href="{% url 'contrato' c.pk %}?aba=custos">{{ c.codigo }}</a>{% if not forloop.last %}, {% endif %}{% endfor %}</li>
@@ -41,7 +41,7 @@
 </div>
 {% endwith %}
 
-<section class="painel" style="margin-bottom:16px">
+<section class="painel custos-grafico">
   <h2>Previsto × {% if ui.medida == "comprado" %}comprado{% else %}comprometido{% endif %} por categoria <small class="mut">({{ bases|get:ui.base }})</small></h2>
   {% include "custos/_barras.html" %}
 </section>
@@ -53,9 +53,9 @@
 {% if ui.perspectiva != "categoria" %}
 <h2 style="margin-top:22px">Por {{ perspectivas|get:ui.perspectiva|lower }}</h2>
 {% if ui.perspectiva == "empresa" %}<p class="mut" style="margin-top:-6px">O budget não se divide por empresa compradora: aqui aparecem só as compras.</p>{% endif %}
-<div class="arvore-custos tabela">
+<div class="arvore-custos tabela custos-perspectivas">
   <div class="lin cab"><span>{{ perspectivas|get:ui.perspectiva }}</span><span class="n">Budget vigente</span><span class="n">Comprado aprovado</span><span class="n">Em aprovação</span><span class="n">Comprometido</span><span class="n">Não previsto</span><span class="n">Saldo c/ pendências</span><span class="n">% comprometido</span><span>Situação</span></div>
-  {% for v in ui.perspectivas %}<div class="lin"><span class="nome">{{ v.rotulo }}</span>{% include "custos/_valores.html" %}</div>
+  {% for v in ui.perspectivas %}<div class="lin custos-perspectiva-linha"><span class="nome">{{ v.rotulo }}</span>{% include "custos/_valores.html" %}</div>
   {% empty %}<p class="vazio">Sem dados no recorte.</p>{% endfor %}
 </div>
 {% endif %}
