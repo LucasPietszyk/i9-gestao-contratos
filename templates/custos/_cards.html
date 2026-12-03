@@ -1,0 +1,10 @@
+{% load formatos campos %}{# Indicadores do item 9. Espera "ui" = painel.custos_ui(...) #}{% with t=ui.total ind=ui.indicadores %}
+<div class="cards cards-compras">
+  <div class="card destaque"><span>Budget vigente {% ajuda "budget_vigente" %}</span><b data-money>{% if t.orcado %}R$ {{ t.orcado|brl }}{% else %}sem budget{% endif %}</b><small>original <span data-money>R$ {{ t.orcado_original|brl0 }}</span>{% if t.variacao_budget %} · variação <span data-money>R$ {{ t.variacao_budget|brl0 }}</span>{% endif %} {% ajuda "budget_original" %}</small></div>
+  <div class="card"><span>Comprado aprovado {% ajuda "comprado_aprovado" %}</span><b data-money>R$ {{ t.comprado|brl }}</b><small>{{ t.pct_comprado|pct2 }} do budget (previstos)</small></div>
+  <div class="card"><span>Em aprovação {% ajuda "em_aprovacao_compras" %}</span><b data-money>R$ {{ t.em_aprovacao|brl }}</b><small>{% if ind.pedidos_sem_situacao %}{{ ind.pedidos_sem_situacao|length }} pedido(s) sem situação no Omie{% else %}pedidos não aprovados{% endif %}</small></div>
+  <div class="card"><span>Comprometido {% ajuda "comprometido_compras" %}</span><b data-money>R$ {{ t.comprometido|brl }}</b><small>{{ t.pct_comprometido|pct2 }} do budget · {% include "custos/_situacao.html" with v=t %} {% ajuda "pct_comprometido" %}</small></div>
+  <div class="card"><span>Saldo considerando pendências {% ajuda "saldo_com_pendencias" %}</span><b data-money class="{% if t.saldo_com_pendencias < 0 %}neg{% endif %}">{% if t.tem_referencia %}R$ {{ t.saldo_com_pendencias|brl }}{% else %}–{% endif %}</b><small>após aprovados: <span data-money>{% if t.tem_referencia %}R$ {{ t.saldo_apos_aprovados|brl0 }}{% else %}–{% endif %}</span> {% ajuda "saldo_apos_aprovados" %}</small></div>
+  <div class="card"><span>Fora da comparação {% ajuda "nao_previsto" %}</span><b data-money>R$ {{ t.nao_previsto|brl }}</b><small>não previsto · contratos sem budget <span data-money>R$ {{ t.sem_budget|brl0 }}</span> {% ajuda "contrato_sem_budget" %}</small></div>
+</div>
+{% endwith %}

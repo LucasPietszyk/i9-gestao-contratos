@@ -1,0 +1,62 @@
+{% extends "base.html" %}{% load formatos campos %}
+{% block titulo %}Gestão de Custos{% endblock %}
+{% block migalha %}<b>Gestão de Custos</b>{% endblock %}
+{% block conteudo %}
+<div class="dashboard-intro"><div><div class="eyebrow">Gestão de Custos · controladoria</div><h1>Compras × budget</h1><p>Painel só de consulta: previsto × comprado por categoria, grupo, contrato, cliente, segmento e empresa compradora. Alterações são feitas na <a href="{% url 'importar_pedidos' %}">Gestão de Compras</a>.</p></div></div>
+{% include "custos/_bases.html" with ultimas=ui.ultimas_importacoes %}
+
+<form method="get" class="painel filtros-painel" style="margin-bottom:16px">
+  <div class="form-linha">
+    <label>Contratos<select name="contrato" multiple>{% for c in opcoes.contratos %}<option value="{{ c.pk }}"{% if c.pk|stringformat:"s" in ui.filtros.contratos %} selected{% endif %}>{{ c.codigo }} · {{ c.cliente.razao_social|truncatechars:20 }}</option>{% endfor %}</select></label>
+    <label>Clientes<select name="cliente" multiple>{% for c in opcoes.clientes %}<option value="{{ c.pk }}"{% if c.pk|stringformat:"s" in ui.filtros.clientes %} selected{% endif %}>{{ c.razao_social|truncatechars:30 }}</option>{% endfor %}</select></label>
+    <label>Segmentos<select name="segmento" multiple>{% for s in opcoes.segmentos %}<option value="{{ s.pk }}"{% if s.pk|stringformat:"s" in ui.filtros.segmentos %} selected{% endif %}>{{ s.nome }}</option>{% endfor %}<option value="sem"{% if "sem" in ui.filtros.segmentos %} selected{% endif %}>Sem segmento</option></select></label>
+    <label>Categorias<select name="categoria" multiple>{% for v, t in opcoes.categorias %}<option value="{{ v }}"{% if v in ui.filtros.categorias %} selected{% endif %}>{{ t }}</option>{% endfor %}</select></label>
+  </div>
+  <div class="form-linha" style="margin-top:10px">
+    <label>Comparar<select name="base">{% for v, t in bases.items %}<option value="{{ v }}"{% if ui.base == v %} selected{% endif %}>{{ t }}</option>{% endfor %}</select></label>
+    <label>com<select name="medida">{% for v, t in medidas.items %}<option value="{{ v }}"{% if ui.medida == v %} selected{% endif %}>{{ t }}</option>{% endfor %}</select></label>
+    <label>Analisar por<select name="perspectiva">{% for v, t in perspectivas.items %}<option value="{{ v }}"{% if ui.perspectiva == v %} selected{% endif %}>{{ t }}</option>{% endfor %}</select></label>
+  </div>
+  <div class="acoes" style="margin-top:10px">
+    <button class="btn p">Aplicar</button> <a class="btn" href="?limpar=1">Limpar filtros</a>
+    <a class="btn" href="?{{ consulta }}&formato=xlsx">Exportar Excel</a> <a class="btn" href="?{{ consulta }}&formato=json">Dados (JSON)</a>
+    <span class="mut">{{ ui.contratos|length }} contrato(s) no recorte · Ctrl/⌘ + clique para escolher vários · os filtros ficam guardados enquanto você navega</span>
+  </div>
+</form>
+
+{% include "custos/_cards.html" %}
+
+{% with ind=ui.indicadores %}
+<div class="grade2" style="margin-bottom:16px">
+  <section class="painel"><h2>Risco financeiro</h2><ul style="margin:0;padding-left:18px">
+    <li>{{ ind.categorias_acima|length }} categoria(s) acima do budget{% for cn in ind.categorias_acima %}{% if forloop.first %}: {% endif %}{{ cn.valores.rotulo }} (<span data-money>R$ {{ cn.valores.desvio|brl0 }}</span>){% if not forloop.last %}, {% endif %}{% endfor %}</li>
+    <li>Compras não previstas: <span data-money>R$ {{ ui.total.nao_previsto|brl0 }}</span>{% for c, v in ind.nao_previstas %}{% if forloop.first %} — {% endif %}<a href="{% url 'contrato' c.pk %}?aba=custos">{{ c.codigo }}</a>{% if not forloop.last %}, {% endif %}{% endfor %}</li>
+    <li>{{ ind.pedidos_atrasados|length }} pedido(s) com entrega atrasada</li>
+  </ul></section>
+  <section class="painel"><h2>Qualidade da informação</h2><ul style="margin:0;padding-left:18px">
+    <li>{{ ind.contratos_sem_budget|length }} contrato(s) com compras e sem budget{% for c in ind.contratos_sem_budget %}{% if forloop.first %}: {% endif %}<a href="{% url 'budgets_compras' %}">{{ c.codigo }}</a>{% if not forloop.last %}, {% endif %}{% endfor %}</li>
+    <li><a href="{% url 'itens_compra' %}">{{ ind.itens_a_classificar }} item(ns) a classificar</a> (<span data-money>R$ {{ ind.valor_a_classificar|brl0 }}</span>)</li>
+    <li>{{ ind.pedidos_sem_situacao|length }} pedido(s) sem Situação da Aprovação · {{ ind.divergencias|length }} com itens diferentes do pedido</li>
+  </ul></section>
+</div>
+{% endwith %}
+
+<section class="painel" style="margin-bottom:16px">
+  <h2>Previsto × {% if ui.medida == "comprado" %}comprado{% else %}comprometido{% endif %} por categoria <small class="mut">({{ bases|get:ui.base }})</small></h2>
+  {% include "custos/_barras.html" %}
+</section>
+
+<h2>Tabela analítica</h2>
+<p class="mut" style="margin-top:-6px">Clique para abrir: categoria › grupo › material › pedido. Os totais de cada nível conciliam com o detalhe.</p>
+{% include "custos/_arvore.html" %}
+
+{% if ui.perspectiva != "categoria" %}
+<h2 style="margin-top:22px">Por {{ perspectivas|get:ui.perspectiva|lower }}</h2>
+{% if ui.perspectiva == "empresa" %}<p class="mut" style="margin-top:-6px">O budget não se divide por empresa compradora: aqui aparecem só as compras.</p>{% endif %}
+<div class="arvore-custos tabela">
+  <div class="lin cab"><span>{{ perspectivas|get:ui.perspectiva }}</span><span class="n">Budget vigente</span><span class="n">Comprado aprovado</span><span class="n">Em aprovação</span><span class="n">Comprometido</span><span class="n">Não previsto</span><span class="n">Saldo c/ pendências</span><span class="n">% comprometido</span><span>Situação</span></div>
+  {% for v in ui.perspectivas %}<div class="lin"><span class="nome">{{ v.rotulo }}</span>{% include "custos/_valores.html" %}</div>
+  {% empty %}<p class="vazio">Sem dados no recorte.</p>{% endfor %}
+</div>
+{% endif %}
+{% endblock %}

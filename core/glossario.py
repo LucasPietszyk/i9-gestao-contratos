@@ -33,4 +33,40 @@ GLOSSARIO = {
                   "Vazio: distribui o saldo sem programação.",
     "reprogramar": "Move valor de um mês para outro (inclusive o não realizado de meses passados). "
                    "O histórico registra a origem e o destino.",
+    # --- Compras × budget e Gestão de Custos (Fase 1) ---
+    "budget_original": "Primeira versão do budget de compras do contrato (revisão 1). Fica guardada: nenhuma "
+                       "revisão a apaga nem a altera.",
+    "budget_vigente": "Versão do budget de compras em vigor (última revisão). Hoje a revisão importada com motivo "
+                      "passa a valer; a aprovação pela Diretoria entra na Fase 2.",
+    "variacao_budget": "Budget vigente − budget original.",
+    "comprado_aprovado": "Pedidos aprovados no Omie, sem cancelados e reprovados, pelo valor com IPI e frete. Pedido "
+                         "não é custo realizado: a NF de entrada entra na etapa de custos realizados.",
+    "em_aprovacao_compras": "Pedidos ainda não aprovados no Omie (inclui os que vieram sem a coluna Situação da "
+                            "Aprovação). Exposição financeira potencial.",
+    "comprometido_compras": "Comprado aprovado + em aprovação. Acompanhamento gerencial, não custo apropriado.",
+    "saldo_apos_aprovados": "Budget vigente − comprado aprovado, só com as compras previstas no budget do contrato. "
+                            "Não é economia.",
+    "saldo_com_pendencias": "Budget vigente − comprado aprovado − em aprovação, só com as compras previstas. "
+                            "Negativo = acima do budget. Não é economia.",
+    "pct_comprometido": "Comprometido previsto ÷ budget vigente. Referência: até 80% normal, de 80% a 95% atenção, "
+                        "de 95% a 100% avaliar o restante, acima de 100% desvio. Consumo alto não é, sozinho, "
+                        "desempenho ruim: depende do que ainda falta comprar.",
+    "desvio_compras": "Quanto o comprometido previsto passou do budget (só o excesso).",
+    "nao_previsto": "Compra em categoria sem budget no contrato (o contrato tem budget, mas não dessa categoria). "
+                    "Não consome o budget de outros contratos.",
+    "contrato_sem_budget": "Compras de contratos sem budget importado: aparecem nos totais, fora da comparação.",
+    "budget_por_grupo": "A comparação por grupo só aparece quando todo o budget da categoria está detalhado por "
+                        "grupo. Sem isso, o grupo mostra só o que foi comprado.",
+    "empresa_compradora": "Empresa que emite os pedidos no Omie (lista controlada: hoje a I9TMG e, se houver, "
+                          "empresas de faturamento direto). Uma importação por empresa e arquivo atualiza todos os "
+                          "contratos.",
+    "projeto_omie": "Projeto do Omie ligado ao contrato. A ligação fica salva, inclusive \"não importar\" "
+                    "(ex.: Fábrica). Um contrato pode ter vários projetos.",
+    "classificacao_compras": "Categoria (a do budget) e grupo (o que é o item) vêm de regras fixas sobre a descrição "
+                             "do produto. A correção manual prevalece, nunca é sobrescrita e vale para o mesmo "
+                             "produto nos próximos pedidos.",
+    "pedido_ausente": "Pedido que não veio no último arquivo da mesma empresa compradora. Não é cancelado "
+                      "automaticamente: confira no Omie.",
+    "base_atualizada": "Última importação do Omie de cada empresa compradora. Verde: hoje. Vermelho: há dias sem "
+                       "atualizar.",
 }

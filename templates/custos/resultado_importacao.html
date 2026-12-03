@@ -1,0 +1,40 @@
+{% extends "base.html" %}{% load formatos campos %}
+{% block titulo %}Resultado da importação{% endblock %}
+{% block migalha %}<a href="{% url 'importar_pedidos' %}" class="mut">Gestão de Compras</a> › <b>Resultado da importação</b>{% endblock %}
+{% block conteudo %}
+<div class="dashboard-intro"><div><div class="eyebrow">Gestão de Compras</div><h1>Resultado da importação</h1>
+  <p>{{ imp.quando|date:"d/m/Y \à\s H:i" }} · <b>{{ imp.empresa }}</b> {% ajuda "empresa_compradora" %} · {{ imp.arquivo }} ({% if imp.formato == "item" %}por item{% else %}por pedido{% endif %}) · {{ imp.usuario|pessoa }}</p></div></div>
+{% include "custos/_abas_compras.html" %}
+<div class="cards">
+  <div class="card"><span>Pedidos no arquivo</span><b>{{ imp.pedidos }}</b><small>{{ imp.itens }} itens</small></div>
+  <div class="card destaque"><span>Novos</span><b>{{ imp.novos }}</b></div>
+  <div class="card"><span>Atualizados</span><b>{{ imp.atualizados }}</b></div>
+  <div class="card"><span>Sem alteração</span><b>{{ imp.iguais }}</b></div>
+  <div class="card"><span>Ignorados (fora dos contratos)</span><b>{{ imp.ignorados }}</b><small>{{ imp.sem_projeto }} sem projeto no Omie</small></div>
+</div>
+<div class="cards">
+  <div class="card"><span>Projetos novos</span><b>{{ imp.projetos_novos }}</b></div>
+  <div class="card"><span>Projetos sem contrato {% ajuda "projeto_omie" %}</span><b>{{ imp.projetos_sem_vinculo }}</b><small>não importados</small></div>
+  <div class="card"><span>Classificados automaticamente {% ajuda "classificacao_compras" %}</span><b>{{ imp.itens_classificados }}</b></div>
+  <div class="card"><span>Itens a classificar</span><b>{{ imp.itens_pendentes }}</b>{% if imp.itens_pendentes %}<small><a href="{% url 'itens_compra' %}">classificar</a></small>{% endif %}</div>
+  <div class="card"><span>Divergências</span><b>{{ imp.divergencias }}</b><small>itens ≠ valor do pedido</small></div>
+</div>
+{% if imp.detalhes.sem_situacao %}<div class="msg warning">O arquivo não trouxe Situação da Aprovação: pedidos novos contam como em aprovação e sem alerta de atraso. Inclua a coluna no relatório do Omie.</div>{% endif %}
+{% if imp.detalhes.avisos %}<div class="msg info"><b>Avisos da leitura</b><ul style="margin:6px 0 0">{% for a in imp.detalhes.avisos %}<li>{{ a }}</li>{% endfor %}</ul></div>{% endif %}
+<div class="grade2">
+  <section class="painel"><h2>Projetos sem contrato (não importados)</h2>
+    {% if imp.detalhes.projetos_sem_vinculo %}<div class="tabela"><table class="compacta"><thead><tr><th>Projeto</th><th class="n">Pedidos</th><th class="n">Valor (R$)</th></tr></thead><tbody>
+    {% for p in imp.detalhes.projetos_sem_vinculo %}<tr><td>{{ p.projeto }}</td><td class="n">{{ p.pedidos }}</td><td class="n" data-money>{{ p.valor|brl }}</td></tr>{% endfor %}</tbody></table></div>
+    <p class="mut" style="margin-bottom:0">Para passar a importar um projeto, ligue-o a um contrato em <a href="{% url 'projetos_omie' %}">Projetos do Omie</a> e importe o arquivo de novo.</p>
+    {% else %}<p class="mut">Todos os projetos do arquivo estão ligados a contratos.</p>{% endif %}
+    {% if imp.detalhes.projetos_novos %}<h3>Projetos novos nesta importação</h3><p>{{ imp.detalhes.projetos_novos|join:", " }}</p>{% endif %}
+  </section>
+  <section class="painel"><h2>Divergências entre pedido e itens</h2>
+    {% if divergencias %}<div class="tabela"><table class="compacta"><thead><tr><th>Pedido</th><th class="n">Valor do pedido</th><th class="n">Soma dos itens</th></tr></thead><tbody>
+    {% for d in divergencias %}<tr><td>{{ d.numero }}</td><td class="n" data-money>{{ d.valor_pedido|brl }}</td><td class="n" data-money>{{ d.soma_itens|brl }}</td></tr>{% endfor %}</tbody></table></div>
+    <p class="mut" style="margin-bottom:0">A diferença fica "a classificar" para o total continuar igual ao do Omie.</p>
+    {% else %}<p class="mut">Nenhuma{% if divergencias_ocultas %} nos contratos que você acessa{% endif %}.</p>{% endif %}
+    {% if divergencias_ocultas %}<p class="mut" style="margin-bottom:0">{{ divergencias_ocultas }} divergência(s) em contratos sem acesso para você.</p>{% endif %}
+  </section>
+</div>
+{% endblock %}

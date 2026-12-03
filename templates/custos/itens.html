@@ -1,32 +1,41 @@
-{% extends "base.html" %}{% load formatos %}
-{% block titulo %}Pedidos de compra{% endblock %}
-{% block migalha %}<b>Pedidos de compra</b>{% endblock %}
+{% extends "base.html" %}{% load formatos campos %}
+{% block titulo %}Gestão de Compras · Itens e classificação{% endblock %}
+{% block migalha %}<a href="{% url 'importar_pedidos' %}" class="mut">Gestão de Compras</a> › <b>Itens e classificação</b>{% endblock %}
 {% block conteudo %}
-{% include "custos/_ultima.html" %}
-<div class="cab">
-  <form class="form-linha" method="get">
-    <label>Contrato<select name="c" onchange="this.form.submit()"><option value="">Todos</option>{% for ct in contratos %}<option value="{{ ct.pk }}"{% if contrato_id == ct.pk|stringformat:"s" %} selected{% endif %}>{{ ct.codigo }}</option>{% endfor %}</select></label>
-    <label>Mostrar<select name="filtro" onchange="this.form.submit()">{% for v, t in filtros %}<option value="{{ v }}"{% if filtro == v %} selected{% endif %}>{{ t }}</option>{% endfor %}</select></label>
-  </form>
-  {% if pode_classificar %}<a class="btn" href="{% url 'importar_pedidos' %}">Importar pedidos do Omie</a>{% endif %}
-</div>
-<p class="mut">Os itens são classificados automaticamente pela descrição do produto (grupo e categoria). Corrija só o que estiver errado: a correção vira "manual", vale para o mesmo produto nos próximos pedidos e nunca é sobrescrita.</p>
-{% if limite %}<div class="msg info">Mostrando os primeiros {{ limite }} itens. Filtre por contrato.</div>{% endif %}
+<div class="dashboard-intro"><div><div class="eyebrow">Gestão de Compras</div><h1>Itens e classificação {% ajuda "classificacao_compras" %}</h1><p>Corrija só o que estiver errado: a correção vira "manual", vale para o mesmo produto nos próximos pedidos e nunca é sobrescrita.</p></div></div>
+{% include "custos/_abas_compras.html" %}
+<form class="form-linha painel" method="get" style="margin-bottom:12px">
+  <label>Contrato<select name="c"><option value="">Todos</option>{% for ct in contratos %}<option value="{{ ct.pk }}"{% if contrato_id == ct.pk|stringformat:"s" %} selected{% endif %}>{{ ct.codigo }}</option>{% endfor %}</select></label>
+  <label>Mostrar<select name="filtro">{% for v, t in filtros %}<option value="{{ v }}"{% if filtro == v %} selected{% endif %}>{{ t }}</option>{% endfor %}</select></label>
+  <label>Categoria<select name="categoria"><option value="">Todas</option>{% for v, t in categorias %}<option value="{{ v }}"{% if categoria == v %} selected{% endif %}>{{ t }}</option>{% endfor %}</select></label>
+  <label>Buscar (descrição, código, fornecedor, pedido, grupo)<input name="q" value="{{ busca }}" style="width:300px"></label>
+  <button class="btn">Filtrar</button>
+</form>
+<p class="mut" id="lista">{{ total_itens }} item(ns){% if pagina.paginator.num_pages > 1 %} · página {{ pagina.number }} de {{ pagina.paginator.num_pages }}{% endif %}</p>
 <form method="post">{% csrf_token %}
+{% if pode_classificar and pagina.object_list %}
+<div class="form-linha painel" style="margin-bottom:10px">
+  <label>Classificar os marcados como<select name="categoria_lote"><option value="">—</option>{% for v, t in categorias %}<option value="{{ v }}">{{ t }}</option>{% endfor %}</select></label>
+  <button class="btn p">Salvar correções</button>
+  <span class="mut">Também dá para mudar a categoria linha a linha e salvar.</span>
+</div>{% endif %}
 <div class="tabela"><table class="compacta">
-  <thead><tr><th>Contrato</th><th>Pedido</th><th>Fornecedor</th><th>Item</th><th>Grupo</th><th class="n">Qtd</th><th class="n">Valor (R$)</th><th>Categoria</th><th>Origem</th></tr></thead>
-  <tbody>{% for i in linhas %}<tr>
+  <thead><tr>{% if pode_classificar %}<th><input type="checkbox" aria-label="Marcar todos da página" onclick="document.querySelectorAll('input[name=sel]').forEach(function(c){c.checked=this.checked}.bind(this))"></th>{% endif %}<th>Contrato</th><th>Pedido</th><th>Fornecedor</th><th>Item</th><th>Grupo</th><th class="n">Qtd</th><th class="n">Valor (R$)</th><th>Categoria</th><th>Origem</th></tr></thead>
+  <tbody>{% for i in pagina.object_list %}<tr>
+    {% if pode_classificar %}<td><input type="checkbox" name="sel" value="{{ i.pk }}" aria-label="Marcar item {{ i.pk }}"></td>{% endif %}
     <td><a href="{% url 'contrato' i.pedido.contrato_id %}?aba=custos">{{ i.pedido.contrato.codigo }}</a></td>
-    <td><b>{{ i.pedido.numero }}</b><br><small class="mut">{{ i.pedido.situacao_aprovacao|default:"aprovação não informada" }}</small></td>
-    <td>{{ i.pedido.fornecedor|truncatechars:30 }}</td>
-    <td>{% if i.sintetico %}<span class="mut">Pedido inteiro (sem detalhe dos itens)</span>{% else %}{{ i.descricao|truncatechars:60 }}{% if i.codigo_produto %}<br><small class="mut">{{ i.codigo_produto }}</small>{% endif %}{% endif %}</td>
+    <td><b>{{ i.pedido.numero }}</b><br><small class="mut">{{ i.pedido.situacao_aprovacao|default:"aprovação não informada" }}{% if i.pedido.situacao %} · {{ i.pedido.situacao }}{% endif %}</small></td>
+    <td>{{ i.pedido.fornecedor }}</td>
+    <td class="desc-completa">{% if i.sintetico %}<span class="mut">Pedido inteiro (sem detalhe dos itens)</span>{% else %}{{ i.descricao }}{% if i.codigo_produto %}<br><small class="mut">{{ i.codigo_produto }}</small>{% endif %}{% endif %}</td>
     <td>{{ i.grupo|default:"–" }}</td>
     <td class="n">{% if not i.sintetico %}{{ i.quantidade|num }} {{ i.unidade }}{% if i.quantidade_recebida is not None %}<br><small class="mut">recebido {{ i.quantidade_recebida|num }}</small>{% endif %}{% endif %}</td>
-    <td class="n">{{ i.valor|brl }}</td>
-    <td>{% if pode_classificar %}<select name="cat_{{ i.pk }}"><option value="">— a classificar —</option>{% for v, t in categorias %}<option value="{{ v }}"{% if v == i.categoria %} selected{% endif %}>{{ t }}</option>{% endfor %}</select>{% else %}{{ i.get_categoria_display|default:"A classificar" }}{% endif %}</td>
+    <td class="n" data-money>{{ i.valor|brl }}</td>
+    <td>{% if pode_classificar %}<select name="cat_{{ i.pk }}" aria-label="Categoria do item {{ i.pk }}"><option value="">— a classificar —</option>{% for v, t in categorias %}<option value="{{ v }}"{% if v == i.categoria %} selected{% endif %}>{{ t }}</option>{% endfor %}</select>{% else %}{{ i.get_categoria_display|default:"A classificar" }}{% endif %}</td>
     <td>{% include "custos/_origem.html" with item=i %}</td></tr>
-  {% empty %}<tr><td colspan="9" class="vazio">{% if filtro == "pendentes" %}Nenhum item a classificar.{% else %}Nenhum item.{% endif %}</td></tr>{% endfor %}</tbody>
+  {% empty %}<tr><td colspan="10" class="vazio">{% if filtro == "pendentes" %}Nenhum item a classificar.{% else %}Nenhum item.{% endif %}</td></tr>{% endfor %}</tbody>
 </table></div>
-{% if linhas and pode_classificar %}<div class="acoes" style="margin-top:12px"><button class="btn p">Salvar correções</button></div>{% endif %}
 </form>
+{% if pagina.has_other_pages %}<p class="acoes">{% if pagina.has_previous %}<a class="btn" href="?{{ params }}&pagina=1#lista">« Primeira</a> <a class="btn" href="?{{ params }}&pagina={{ pagina.previous_page_number }}#lista">‹ Anterior</a>{% endif %}
+  <span class="mut">página {{ pagina.number }} de {{ pagina.paginator.num_pages }}</span>
+  {% if pagina.has_next %}<a class="btn" href="?{{ params }}&pagina={{ pagina.next_page_number }}#lista">Próxima ›</a> <a class="btn" href="?{{ params }}&pagina={{ pagina.paginator.num_pages }}#lista">Última »</a>{% endif %}</p>{% endif %}
 {% endblock %}

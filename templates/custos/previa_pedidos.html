@@ -1,30 +1,36 @@
-{% extends "base.html" %}{% load formatos %}
+{% extends "base.html" %}{% load formatos campos %}
 {% block titulo %}Prévia dos pedidos do Omie{% endblock %}
-{% block migalha %}<a href="{% url 'itens_compra' %}" class="mut">Pedidos de compra</a> › <b>Prévia da importação</b>{% endblock %}
+{% block migalha %}<a href="{% url 'importar_pedidos' %}" class="mut">Gestão de Compras</a> › <b>Prévia da importação</b>{% endblock %}
 {% block conteudo %}
 <div class="cab"><div><h1>Prévia dos pedidos do Omie</h1><p>Passo 2 de 2 · {{ dados.arquivo }} · {% if dados.formato == "item" %}arquivo por item{% else %}arquivo por pedido (sem detalhe dos itens){% endif %} · nada foi gravado ainda.</p></div></div>
 <form method="post">{% csrf_token %}
 <div class="cards">
   <div class="card"><span>Pedidos lidos</span><b>{{ dados.pedidos|length }}</b><small>{% if n_itens %}{{ n_itens }} itens{% else %}sem itens{% endif %}</small></div>
-  <div class="card destaque"><span>Valor dos pedidos</span><b>R$ {{ total|brl }}</b></div>
+  <div class="card destaque"><span>Valor dos pedidos</span><b data-money>R$ {{ total|brl }}</b></div>
   <div class="card"><span>Projetos novos</span><b>{{ novos }}</b><small>{% if novos %}escolha o contrato abaixo{% else %}todos já ligados{% endif %}</small></div>
-  <div class="card"><span>Sem projeto no Omie (ficam fora)</span><b>{{ sem_projeto.pedidos }}</b><small>R$ {{ sem_projeto.valor|brl }}</small></div>
+  <div class="card"><span>Sem projeto no Omie (ficam fora)</span><b>{{ sem_projeto.pedidos }}</b><small data-money>R$ {{ sem_projeto.valor|brl }}</small></div>
 </div>
 {% if dados.erros %}<div class="msg error"><b>Erros (impedem a importação)</b><ul style="margin:6px 0 0">{% for e in dados.erros %}<li>{{ e }}</li>{% endfor %}</ul></div>{% endif %}
 {% if dados.avisos %}<div class="msg warning"><b>Avisos</b><ul style="margin:6px 0 0">{% for a in dados.avisos %}<li>{{ a }}</li>{% endfor %}</ul></div>{% endif %}
 
 <section class="painel">
-  <h2>Empresa compradora</h2>
-  <p class="mut" style="margin-top:-6px">Identifica o pedido junto com o número. Use sempre o mesmo nome para a mesma empresa do Omie.</p>
-  <input name="empresa" value="{{ empresa }}" list="empresas" required style="width:360px">
-  <datalist id="empresas">{% for e in empresas %}<option value="{{ e }}">{% endfor %}</datalist>
+  <h2>Empresa compradora {% ajuda "empresa_compradora" %}</h2>
+  <p class="mut" style="margin-top:-6px">Escolha da lista. Os pedidos são identificados pela empresa e pelo número.{% if lida %} No arquivo: <b>{{ lida }}</b>.{% endif %}</p>
+  <div class="form-linha">
+    <label>Empresa<select name="empresa" required>
+      {% if not empresa %}<option value="">— escolha —</option>{% endif %}
+      {% for e in empresas %}<option value="{{ e.nome }}"{% if e.nome == empresa %} selected{% endif %}>{{ e.nome }} ({{ e.get_tipo_display }})</option>{% endfor %}
+      <option value="__nova__">+ cadastrar outra empresa…</option></select></label>
+    <label>Nova empresa (só se escolheu "cadastrar")<input name="nova_empresa" value="{{ lida }}" style="width:280px"></label>
+    <label>Tipo<select name="nova_empresa_tipo">{% for v, t in tipos_empresa %}<option value="{{ v }}">{{ t }}</option>{% endfor %}</select></label>
+  </div>
 </section>
 
 <div class="tabela" style="margin:18px 0"><table>
   <thead><tr><th>Projeto no Omie</th><th class="n">Pedidos</th><th class="n">Valor (R$)</th><th>Contrato no app</th></tr></thead>
   <tbody>{% for n, projeto, info, contrato, origem in projetos %}<tr>
     <td><b>{{ projeto }}</b>{% if origem != "salvo" and origem != "sem_acesso" %} <span class="selo st-enviado">novo</span>{% endif %}</td>
-    <td class="n">{{ info.pedidos }}</td><td class="n">{{ info.valor|brl }}</td>
+    <td class="n">{{ info.pedidos }}</td><td class="n" data-money>{{ info.valor|brl }}</td>
     <td>{% if origem == "sem_acesso" %}{{ contrato.codigo }} <small class="mut">(contrato sem acesso para você; mantido)</small>
       {% else %}<select name="proj_{{ n }}"><option value="">— não importar —</option>{% for ct in contratos %}<option value="{{ ct.pk }}"{% if contrato and contrato.pk == ct.pk %} selected{% endif %}>{{ ct.codigo }} · {{ ct.titulo|truncatechars:40 }}</option>{% endfor %}</select>
       {% if origem == "salvo" %}<small class="mut">ligação salva</small>{% elif origem == "codigo" %}<small class="atencao">sugerido pelo código do contrato</small>{% endif %}{% endif %}</td></tr>

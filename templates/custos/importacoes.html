@@ -1,0 +1,38 @@
+{% extends "base.html" %}{% load formatos campos %}
+{% block titulo %}Gestão de Compras · Importações do Omie{% endblock %}
+{% block migalha %}<b>Gestão de Compras</b>{% endblock %}
+{% block conteudo %}
+<div class="dashboard-intro"><div><div class="eyebrow">Gestão de Compras</div><h1>Importações do Omie</h1><p>Uma importação por empresa compradora e arquivo atualiza todos os contratos ligados aos projetos. Reimportar não duplica.</p></div></div>
+{% include "custos/_abas_compras.html" %}
+{% include "custos/_bases.html" %}
+<div class="grade2">
+  {% if pode.gerir_compras %}
+  <form class="painel" method="post" enctype="multipart/form-data">{% csrf_token %}
+    <h2>Importar o relatório do dia (.xlsx)</h2>
+    <p><input type="file" name="arquivo" accept=".xlsx,.xlsm" required></p>
+    <button class="btn p">Ler arquivo</button>
+    <p class="mut" style="margin-bottom:0">Na prévia você confere a empresa compradora e liga projetos novos. Nada é gravado antes de confirmar.</p>
+  </form>
+  {% else %}<section class="painel"><h2>Importação</h2><p class="mut">Seu perfil consulta o histórico; a importação é feita por Suprimentos, Gestor ou Diretoria.</p></section>{% endif %}
+  <aside class="painel">
+    <h2>Qual relatório tirar do Omie</h2>
+    <p style="margin-top:0"><b>Por item (dia a dia):</b> Compras, Estoque e Produção › Relatórios › <i>Pedidos de Compra e Importação de Mercadorias – Por Previsão de Entrega</i>.</p>
+    <ul style="margin:0 0 10px;padding-left:18px">
+      <li>Período: <b>todos os períodos</b> (senão os pedidos com entrega futura ficam de fora).</li>
+      <li>Campos: Projeto, Pedido de Compra, Fornecedor, Descrição e Código do Produto, Quantidade, Valor Total da Compra/Importação, <b>Situação</b>, <b>Situação da Aprovação</b>, <b>Quantidade Recebida</b> e Item.</li>
+      <li>Salve o relatório personalizado e exporte em Excel (tabela dinâmica ou listagem).</li>
+    </ul>
+    <p style="margin:0"><b>Também aceita:</b> a listagem de Pedidos de Compra em Excel (um pedido por linha).</p>
+  </aside>
+</div>
+
+<h2 style="margin-top:22px">Histórico de importações</h2>
+<div class="tabela"><table class="compacta">
+  <thead><tr><th>Data e hora</th><th>Empresa compradora</th><th>Arquivo</th><th>Usuário</th><th class="n">Pedidos</th><th class="n">Novos</th><th class="n">Atualizados</th><th class="n">Sem mudança</th><th class="n">Fora dos contratos</th><th class="n">A classificar</th><th></th></tr></thead>
+  <tbody>{% for imp in historico %}<tr><td>{{ imp.quando|date:"d/m/Y H:i" }}</td><td>{{ imp.empresa }}</td><td>{{ imp.arquivo }}</td><td>{{ imp.usuario|pessoa }}</td>
+    <td class="n">{{ imp.pedidos }}</td><td class="n">{{ imp.novos }}</td><td class="n">{{ imp.atualizados }}</td><td class="n">{{ imp.iguais }}</td><td class="n">{{ imp.ignorados }}</td><td class="n">{{ imp.itens_pendentes }}</td>
+    <td><a href="{% url 'resultado_importacao' imp.pk %}">resultado</a></td></tr>
+  {% empty %}<tr><td colspan="11" class="vazio">Nenhuma importação ainda.</td></tr>{% endfor %}</tbody>
+</table></div>
+{% if historico.has_other_pages %}<p class="acoes">{% if historico.has_previous %}<a class="btn" href="?pagina={{ historico.previous_page_number }}">‹ Anteriores</a>{% endif %} <span class="mut">página {{ historico.number }} de {{ historico.paginator.num_pages }}</span> {% if historico.has_next %}<a class="btn" href="?pagina={{ historico.next_page_number }}">Mais antigas ›</a>{% endif %}</p>{% endif %}
+{% endblock %}

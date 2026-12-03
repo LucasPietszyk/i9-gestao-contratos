@@ -240,3 +240,47 @@ input.campo-numero{text-align:right;font-variant-numeric:tabular-nums}
 html.privacy-on .perf-svg text[data-money]{visibility:hidden}html.privacy-on .perf-svg title[data-money]{display:none}.privacy-button .privacy-slash{display:none}html.privacy-on .privacy-button .privacy-slash{display:block}
 .contract-tabs{scroll-margin-top:12px}.plan-ferramentas{border:1px solid var(--line);padding:14px;gap:14px}.plan-grade input.plan-valor{font-variant-numeric:tabular-nums}.plan-grade th{white-space:nowrap}.plan-grade tr.plan-atual td{border-bottom:1px solid #91b7d4}.plan-salvar{padding-top:10px;border-top:1px solid var(--line)}.contract-tools{box-shadow:0 1px 4px #173e5608}.side nav a:focus-visible,.contract-tabs a:focus-visible{outline:2px solid #7cb3df;outline-offset:2px}
 @media(max-width:850px){.finance-page .finance-kpis:not(.period-kpis){grid-template-columns:repeat(2,minmax(0,1fr))}.finance-plot{height:200px}.perf-visual{padding:8px}.finance-coverage{align-items:flex-start;flex-wrap:wrap}}
+
+/* ---- Ícone de ajuda: abre por mouse, clique, teclado e toque (item 20 da especificação de compras) ---- */
+.ajuda{position:relative;display:inline-block;vertical-align:baseline}
+button.ajuda-icone{background:none;border:0;padding:0 2px;margin-left:2px;font:inherit;line-height:1;color:#173E56;cursor:help;min-height:auto}
+.ajuda-texto{display:none;position:absolute;z-index:60;left:50%;top:calc(100% + 6px);transform:translateX(-50%);width:max-content;max-width:300px;
+  background:#173E56;color:#fff;font-size:12.5px;font-weight:400;line-height:1.4;text-align:left;white-space:normal;padding:8px 10px;border-radius:6px;box-shadow:0 4px 14px rgba(0,0,0,.18);text-transform:none;letter-spacing:0}
+.ajuda:hover .ajuda-texto,.ajuda-icone:focus-visible+.ajuda-texto,.ajuda.aberta .ajuda-texto{display:block}
+.card .ajuda-texto{left:0;transform:none}
+
+/* ---- Gestão de Compras e Gestão de Custos (Fase 1) ---- */
+.abas-compras{margin-bottom:16px}
+.barras-pc{display:grid;gap:10px}
+.barras-pc .linha{display:grid;grid-template-columns:210px 1fr 260px;gap:12px;align-items:center}
+.barras-pc .trilha{display:grid;gap:3px}
+.barras-pc .b{height:12px;border-radius:3px;min-width:2px}
+.barras-pc .b.base{background:#c9d6e0}
+.barras-pc .b.medida{background:#173E56;display:inline-block}
+.barras-pc .b.np{background:repeating-linear-gradient(45deg,#a34d17 0 4px,#f3d9c8 4px 8px);display:inline-block}
+.barras-pc .pilha{display:flex;height:12px}
+.barras-pc .rot small{display:block;color:var(--mut)}
+.arvore-custos summary{cursor:pointer;list-style:none}
+.arvore-custos summary::-webkit-details-marker{display:none}
+.arvore-custos summary>.nome::before{content:"▸";display:inline-block;width:14px;color:#173E56}
+.arvore-custos details[open]>summary>.nome::before{content:"▾"}
+.arvore-custos .lin{display:grid;grid-template-columns:minmax(220px,2.2fr) repeat(7,minmax(92px,1fr)) minmax(130px,1.1fr);gap:8px;align-items:center;padding:7px 10px;border-bottom:1px solid var(--line)}
+.arvore-custos .lin .n{text-align:right;font-variant-numeric:tabular-nums}
+.arvore-custos .cab{font-size:12px;color:var(--mut);font-weight:600;background:var(--soft)}
+.arvore-custos .nivel-1{font-weight:600}
+.arvore-custos .nivel-2 summary .nome{padding-left:16px}
+.arvore-custos .nivel-3 summary .nome{padding-left:32px;font-weight:400}
+.arvore-custos .pedidos{padding:4px 10px 10px 56px}
+.filtros-painel select[multiple]{min-height:96px;min-width:200px}
+.cards.cards-compras{grid-template-columns:repeat(auto-fit,minmax(160px,1fr))}
+.cards-compras .card b{font-size:clamp(16px,1.45vw,21px);white-space:nowrap}
+.st-desvio{background:var(--vermelho-bg);color:var(--vermelho)}.st-atencao{background:var(--laranja-bg);color:#a34d17}
+.st-avaliar{background:#fff4d6;color:#7a5a00}.st-normal{background:var(--verde-bg);color:var(--verde)}
+.st-sem_referencia,.st-nao_comparavel{background:#eef1f4;color:#46576a}
+.desc-completa{white-space:normal;word-break:break-word}
+td.desc-completa{min-width:240px}
+/* dentro dos cards ".card span" vira bloco: a ajuda precisa de regra mais específica */
+.card .ajuda,.contract-kpis .card small .ajuda{display:inline-block}
+.card .ajuda .ajuda-texto,.contract-kpis .card small .ajuda .ajuda-texto{display:none;color:#fff;font-size:12.5px}
+.card .ajuda:hover .ajuda-texto,.card .ajuda.aberta .ajuda-texto,.card .ajuda-icone:focus-visible+.ajuda-texto{display:block}
+.card .ajuda-icone{color:inherit}

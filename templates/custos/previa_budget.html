@@ -1,6 +1,6 @@
 {% extends "base.html" %}{% load formatos %}
 {% block titulo %}Prévia do budget · {{ c.codigo }}{% endblock %}
-{% block migalha %}<a href="{% url 'contrato' c.pk %}?aba=custos" class="mut">{{ c.codigo }}</a> › <b>Prévia do budget de compras</b>{% endblock %}
+{% block migalha %}<a href="{% url 'budgets_compras' %}" class="mut">Budgets comerciais</a> › <b>{{ c.codigo }} · prévia do budget</b>{% endblock %}
 {% block conteudo %}
 <div class="cab"><div><h1>Prévia do budget de compras</h1><p>Passo 2 de 2 · {{ previa.arquivo }} · nada foi gravado ainda.</p></div></div>
 <form method="post">{% csrf_token %}
@@ -15,10 +15,10 @@
 
 <div class="grade2">
 <div class="tabela" style="max-height:560px;overflow:auto"><table class="compacta">
-  <thead><tr><th>Seção</th><th>Código</th><th>Descrição</th><th class="n">Qtd</th><th>Un</th><th class="n">Valor (R$)</th><th>Categoria</th></tr></thead>
-  <tbody>{% for l in previa.linhas %}<tr><td class="mut">{{ l.secao }}</td><td>{{ l.codigo }}</td><td>{{ l.descricao|truncatechars:60 }}{% if l.grupo %}<br><small class="mut">{{ l.grupo|truncatechars:50 }}</small>{% endif %}</td>
-    <td class="n">{{ l.quantidade|num }}</td><td>{{ l.unidade }}</td><td class="n">{{ l.valor|brl }}</td>
-    <td><select name="cat_{{ l.idx }}">{% for v, t in categorias %}<option value="{{ v }}"{% if v == l.categoria %} selected{% endif %}>{{ t }}</option>{% endfor %}</select></td></tr>
+  <thead><tr><th>Seção</th><th>Código</th><th>Descrição</th><th class="n">Qtd</th><th>Un</th><th class="n">Valor (R$)</th><th>Categoria</th><th>Grupo</th></tr></thead>
+  <tbody>{% for l in previa.linhas %}<tr><td class="mut">{{ l.secao }}</td><td>{{ l.codigo }}</td><td>{{ l.descricao|truncatechars:60 }}{% if l.equipamento %}<br><small class="mut">{{ l.equipamento|truncatechars:50 }}</small>{% endif %}</td>
+    <td class="n">{{ l.quantidade|num }}</td><td>{{ l.unidade }}</td><td class="n" data-money>{{ l.valor|brl }}</td>
+    <td><select name="cat_{{ l.idx }}">{% for v, t in categorias %}<option value="{{ v }}"{% if v == l.categoria %} selected{% endif %}>{{ t }}</option>{% endfor %}</select></td><td>{{ l.grupo|default:"–" }}</td></tr>
   {% empty %}<tr><td colspan="7" class="vazio">Nenhuma linha lida.</td></tr>{% endfor %}</tbody>
 </table></div>
 <aside class="painel">

@@ -119,3 +119,27 @@
   else iniciar();
   document.addEventListener("htmx:afterSwap", function (e) { iniciar(e.target); });
 })();
+
+/* Ícone de ajuda (ⓘ): abre ao passar o mouse, ao focar pelo teclado e ao clicar/tocar (Safari e celular);
+ * Esc ou clique fora fecha. Só exibe texto: nenhum cálculo. */
+(function () {
+  "use strict";
+  function fecharTodos(exceto) {
+    document.querySelectorAll(".ajuda.aberta").forEach(function (a) {
+      if (a !== exceto) { a.classList.remove("aberta"); var b = a.querySelector(".ajuda-icone"); if (b) b.setAttribute("aria-expanded", "false"); }
+    });
+  }
+  document.addEventListener("click", function (ev) {
+    var botao = ev.target.closest && ev.target.closest(".ajuda-icone");
+    if (botao) {
+      ev.preventDefault(); ev.stopPropagation();
+      var caixa = botao.parentElement, abrir = !caixa.classList.contains("aberta");
+      fecharTodos(caixa);
+      caixa.classList.toggle("aberta", abrir);
+      botao.setAttribute("aria-expanded", abrir ? "true" : "false");
+      return;
+    }
+    if (!(ev.target.closest && ev.target.closest(".ajuda-texto"))) fecharTodos(null);
+  });
+  document.addEventListener("keydown", function (ev) { if (ev.key === "Escape") fecharTodos(null); });
+})();

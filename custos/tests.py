@@ -1,4 +1,6 @@
-"""Etapa 4a: budget de compras × pedidos do Omie. Planilhas fictícias no mesmo layout dos arquivos reais."""
+"""Gestão de Compras e Gestão de Custos (Fase 1). Planilhas fictícias no mesmo layout dos arquivos reais.
+
+Os testes de aceitação da especificação da Fase 1 estão em AceiteFase1 (nomes começam com o número do item)."""
 from datetime import date, datetime
 from decimal import Decimal
 from io import BytesIO
@@ -8,9 +10,11 @@ from django.test import TestCase
 from openpyxl import Workbook
 
 from core.testes_base import montar, usuario
-from contratos.models import ContratoMembro
-from custos import importacao
-from custos.models import ImportacaoOmie, ItemPedido, PedidoCompra, ProjetoOmie, SugestaoCategoria
+from openpyxl import load_workbook
+
+from contratos.models import Cliente, Contrato, ContratoMembro, Segmento
+from custos import importacao, painel
+from custos.models import EmpresaCompradora, ImportacaoOmie, ItemPedido, PedidoCompra, ProjetoOmie, SugestaoCategoria
 from custos.servicos import resumo
 from dominio.calculos import RegraViolada
 
@@ -205,11 +209,16 @@ class ImportacaoBudget(TestCase):
             importacao.gravar_budget(self.contrato, p, "x", self.gestor)
 
 
+def cadastrar_empresas(org):
+    EmpresaCompradora.objects.create(organizacao=org, nome="EMPRESA COMPRADORA")
+
+
 class ImportacaoPedidos(TestCase):
     def setUp(self):
         montar(self)
         self.contrato.codigo = "T1"
         self.contrato.save()
+        cadastrar_empresas(self.org)
 
     def _importar(self, arquivo, escolha=None, empresa=None):
         dados = importacao.ler_pedidos(arquivo)
@@ -240,6 +249,19 @@ class ImportacaoPedidos(TestCase):
         self.assertEqual(cont["atualizados"], 1)
         self.assertEqual(PedidoCompra.objects.get(numero="101").itens.get().valor, D("1200.00"))
         self.assertEqual(ImportacaoOmie.objects.count(), 3)
+        self.assertEqual(set(PedidoCompra.objects.values_list("empresa", flat=True)), {"EMPRESA COMPRADORA"})
+
+    def test_empresa_compradora_precisa_estar_cadastrada_e_nome_e_padronizado(self):
+        dados = importacao.ler_pedidos(pedidos_ficticios())
+        with self.assertRaises(RegraViolada):
+            importacao.gravar_pedidos(self.org, dados, "Outra Empresa S.A.", {"T1_Obra_Teste": self.contrato})
+        self.assertFalse(PedidoCompra.objects.exists())
+        self.assertEqual(importacao.empresa_canonica("Empresa Compradora Ltda."), "EMPRESA COMPRADORA")
+        self.assertEqual(importacao.empresa_padrao(self.org, "EMPRESA COMPRADORA LTDA"), "EMPRESA COMPRADORA")
+        nova = importacao.cadastrar_empresa(self.org, "Fábrica Fictícia Ltda.", "direto")
+        self.assertEqual((nova.nome, nova.tipo), ("FABRICA FICTICIA", "direto"))
+        cont = importacao.gravar_pedidos(self.org, dados, nova, {"T1_Obra_Teste": self.contrato})
+        self.assertEqual(cont["importacao"].empresa, "FABRICA FICTICIA")
 
     def test_tabela_dinamica_sem_situacao_e_classificacao_automatica(self):
         dados = importacao.ler_pedidos(pivot_ficticio())
@@ -333,113 +355,378 @@ class ImportacaoPedidos(TestCase):
         self.assertEqual(vinc["ZZ999_Y"], (None, ""))
 
 
-class ResumoCompras(TestCase):
+def arquivo_itens(linhas, empresa="EMPRESA COMPRADORA LTDA"):
+    """Relatório por item com Situação e Situação da Aprovação. linhas: dicts com pedido, projeto, descricao, valor."""
+    rows = [[f"{empresa} - Pedidos de Compra e Importação de Mercadorias - Por Previsão de Entrega"], CAB_ITEM]
+    for l in linhas:
+        rows.append(["Compra", l.get("situacao", "Aguardando entrega"), l.get("aprovacao", "Aprovado"),
+                     l.get("previsao", datetime(2027, 1, 10)), l.get("fornecedor", "FORNECEDOR FICTÍCIO"),
+                     l["pedido"], l["descricao"], "PC", 1, 0, l["valor"], l["valor"], l["projeto"],
+                     l.get("codigo", ""), "11.111.111/0001-11"])
+    return xlsx(rows)
+
+
+CENARIO = [  # T1 tem budget (budget_ficticio); T-2 não tem
+    {"pedido": "301", "projeto": "T1_Obra_Teste", "descricao": "CHAPA ASTM A36 6,35MM", "valor": 1200, "codigo": "CH"},
+    {"pedido": "302", "projeto": "T1_Obra_Teste", "descricao": "MOTORREDUTOR 5CV", "valor": 2500, "codigo": "MR"},
+    {"pedido": "303", "projeto": "T1_Obra_Teste", "descricao": "CORREIA TRANSPORTADORA 24POL", "valor": 800,
+     "aprovacao": "Aguardando Aprovação", "codigo": "CR"},
+    {"pedido": "304", "projeto": "T1_Obra_Teste", "descricao": "LUVA VAQUETA", "valor": 150, "codigo": "LV"},
+    {"pedido": "305", "projeto": "T1_Obra_Teste", "descricao": "TINTA EPOXI", "valor": 9999, "situacao": "Cancelado"},
+    {"pedido": "306", "projeto": "T1_Obra_Teste", "descricao": "SERVICO DE RETRABALHO", "valor": 100, "codigo": "SV"},
+    {"pedido": "401", "projeto": "T2_Obra_Teste", "descricao": "CHAPA ASTM A36 6,35MM", "valor": 700, "codigo": "CH"},
+]
+
+
+class Cenario(TestCase):
+    """Dois contratos do mesmo cliente: T1 com budget e T-2 sem budget, em segmentos diferentes."""
+
     def setUp(self):
         montar(self)
         self.contrato.codigo = "T1"
         self.contrato.save()
-        importacao.gravar_budget(self.contrato, importacao.ler_budget(budget_ficticio()), "soma das linhas", self.gestor)
-        dados = importacao.ler_pedidos(pedidos_ficticios())
-        importacao.gravar_pedidos(self.org, dados, dados["empresa"], {"T1_Obra_Teste": self.contrato}, self.gestor)
-
-    def test_pedido_fora_do_ultimo_arquivo_e_grupos(self):
-        dados = importacao.ler_pedidos(pedidos_ficticios())
-        sem_101 = dict(dados, pedidos=[p for p in dados["pedidos"] if p["numero"] != "101"])
-        importacao.gravar_pedidos(self.org, sem_101, dados["empresa"], {"T1_Obra_Teste": self.contrato})
-        r = resumo(self.contrato, hoje=date(2026, 11, 1))
-        fora = next(a for a in r.alertas if "último arquivo" in a["texto"])
-        self.assertEqual(fora["pedidos"], "101")
-        self.assertEqual(r.ultima["dias"], 0)
-        nomes = [n for n, _ in r.comprado_por_grupo]
-        self.assertEqual(nomes[-1], "A classificar")
-
-    def test_budget_comprado_em_aprovacao_e_alertas(self):
-        importacao.classificar(ItemPedido.objects.get(pedido__numero="101"), "aco", self.gestor)
-        r = resumo(self.contrato, hoje=date(2026, 12, 3))
-        por = {l.categoria: l for l in r.linhas}
-        self.assertEqual(por["aco"].orcado, D("1500.00"))
-        self.assertEqual(por["aco"].comprado, D("1000.00"))
-        self.assertEqual(por["aco"].saldo, D("500.00"))
-        self.assertEqual(por[None].em_aprovacao, D("500.00"))  # 102 sem aprovação e sem categoria
-        self.assertEqual(r.total.comprometido, D("1500.00"))  # 103 cancelado não conta
-        self.assertEqual(r.a_classificar, 1)
-        textos = " | ".join(a["texto"] for a in r.alertas)
-        self.assertIn("Entrega atrasada", textos)  # 101 previsto para 20/11
-        self.assertIn("sem aprovação", textos)
-        self.assertIn("a classificar", textos)
-
-    def test_acima_e_fora_do_budget(self):
-        importacao.classificar(ItemPedido.objects.get(pedido__numero="101"), "frete", self.gestor)
-        importacao.classificar(ItemPedido.objects.get(pedido__numero="102"), "retrabalho", self.gestor)
-        r = resumo(self.contrato, hoje=date(2026, 11, 1))
-        por = {l.categoria: l for l in r.linhas}
-        self.assertTrue(por["frete"].acima_do_budget)
-        self.assertTrue(por["retrabalho"].fora_do_budget)
-        textos = " | ".join(a["texto"] for a in r.alertas)
-        self.assertIn("acima do budget", textos)
-        self.assertIn("sem budget", textos)
-
-
-class TelasEPermissoes(TestCase):
-    def setUp(self):
-        montar(self)
-        self.contrato.codigo = "T1"
-        self.contrato.save()
+        cadastrar_empresas(self.org)
+        self.fert = Segmento.objects.create(organizacao=self.org, nome="Fertilizantes")
+        self.mine = Segmento.objects.create(organizacao=self.org, nome="Mineração")
+        cliente = self.contrato.cliente
+        cliente.segmento = self.fert
+        cliente.save()
+        self.outro.segmento = self.mine  # segmento do contrato prevalece sobre o do cliente
+        self.outro.save()
         self.suprimentos = usuario(self.org, "suprimentos", ["suprimentos"])
-        ContratoMembro.objects.create(contrato=self.contrato, usuario=self.suprimentos)
+        self.comercial = usuario(self.org, "comercial", ["comercial"])
+        for u in (self.suprimentos, self.comercial):
+            ContratoMembro.objects.create(contrato=self.contrato, usuario=u)
+        importacao.gravar_budget(self.contrato, importacao.ler_budget(budget_ficticio()), "soma das linhas",
+                                 self.comercial)
+        self.mapa = {"T1_Obra_Teste": self.contrato, "T2_Obra_Teste": self.outro}
+        self.cont = self.importar(CENARIO)
 
+    def importar(self, linhas, mapa=None):
+        dados = importacao.ler_pedidos(arquivo_itens(linhas))
+        self.assertEqual(dados["erros"], [])
+        return importacao.gravar_pedidos(self.org, dados, "EMPRESA COMPRADORA", mapa or self.mapa, self.suprimentos,
+                                         "dia.xlsx")
+
+    def ui(self, filtros=None, **kw):
+        return painel.custos_ui(Contrato.objects.all(), filtros, hoje=date(2026, 12, 3), **kw)
+
+    def cat(self, ui, categoria):
+        return next(cn for cn in ui["categorias"] if cn.categoria == categoria)
+
+
+class AceiteFase1(Cenario):
+    def test_01_importacao_unica_alimenta_varios_contratos(self):
+        self.assertEqual((self.cont["novos"], self.cont["ignorados"]), (7, 0))
+        self.assertEqual(ImportacaoOmie.objects.count(), 1)
+        self.assertEqual(set(self.contrato.pedidos_compra.values_list("numero", flat=True)),
+                         {"301", "302", "303", "304", "305", "306"})
+        self.assertEqual(list(self.outro.pedidos_compra.values_list("numero", flat=True)), ["401"])
+
+    def test_02_reimportar_nao_duplica(self):
+        cont = self.importar(CENARIO)
+        self.assertEqual((cont["novos"], cont["atualizados"], cont["iguais"]), (0, 0, 7))
+        self.assertEqual(PedidoCompra.objects.count(), 7)
+        self.assertEqual(ItemPedido.objects.count(), 7)
+
+    def test_03_atualizacao_de_pedido(self):
+        linhas = [dict(l, valor=1300) if l["pedido"] == "301" else l for l in CENARIO]
+        cont = self.importar(linhas)
+        self.assertEqual(cont["atualizados"], 1)
+        self.assertEqual(PedidoCompra.objects.get(numero="301").valor, D("1300.00"))
+        self.assertEqual(self.cat(self.ui(), "aco").valores.comprado_previsto, D("1300.00"))
+
+    def test_04_cancelado_nao_conta(self):
+        ui = self.ui()
+        self.assertEqual(ui["indicadores"]["cancelados"], 1)
+        self.assertEqual(ui["indicadores"]["pedidos"], 6)
+        self.assertEqual(self.cat(ui, "pintura").valores.comprometido, D("0"))  # tinta 9999 cancelada
+        self.assertEqual(ui["total"].comprometido, D("5450.00"))
+
+    def test_05_ausente_no_arquivo_nao_e_cancelado(self):
+        self.importar([l for l in CENARIO if l["pedido"] != "302"])
+        r = resumo(self.contrato, hoje=date(2026, 12, 3))
+        p302 = next(x for x in r["pedidos"] if x["p"].numero == "302")
+        self.assertTrue(p302["ausente"] and p302["conta"])
+        self.assertEqual(self.cat(r["ui"], "componentes").valores.comprado, D("2500.00"))  # continua contando
+        self.assertTrue(any("ausentes no último arquivo" in a["texto"] and a["pedidos"] == "302" for a in r["alertas"]))
+        self.assertFalse(next(x for x in r["pedidos"] if x["p"].numero == "305")["ausente"])  # cancelado não alerta
+
+    def test_06_budget_importado_por_contrato(self):
+        orc = self.contrato.orcamentos_compras.get()
+        self.assertEqual((orc.numero, orc.total_linhas, orc.criado_por), (1, D("10600.01"), self.comercial))
+        self.assertEqual(orc.linhas.get(codigo="1.1.1").grupo, "Motores e redutores")
+        self.assertEqual(orc.linhas.get(codigo="1.1", categoria="aco").equipamento, "EQUIPAMENTO 1 – TRANSPORTE")
+
+    def test_07_budget_original_preservado_apos_revisao(self):
+        previa = importacao.ler_budget(budget_ficticio())
+        for l in previa["linhas"]:
+            if l["codigo"] == "1.1" and l["categoria"] == "aco":
+                l["valor"] = "2000.00"
+        importacao.gravar_budget(self.contrato, previa, "Aumento de escopo", self.comercial)
+        aco = self.cat(self.ui(), "aco").valores
+        self.assertEqual((aco.orcado, aco.orcado_original, aco.variacao_budget),
+                         (D("2500.00"), D("1500.00"), D("1000.00")))
+        self.assertEqual(self.contrato.orcamentos_compras.get(numero=1).linhas.get(codigo="1.1", categoria="aco").valor,
+                         D("1000.00"))
+        ui = self.ui(base="original")
+        self.assertEqual(next(b for b in ui["barras"] if b["rotulo"] == "Aço (matéria-prima)")["base"], D("1500.00"))
+
+    def test_08_comparacao_por_categoria(self):
+        aco = self.cat(self.ui(), "aco").valores
+        self.assertEqual((aco.orcado, aco.comprado_previsto, aco.sem_budget), (D("1500.00"), D("1200.00"), D("700.00")))
+        self.assertEqual(aco.pct_comprometido, D("80.00"))  # T-2 (sem budget) fica fora do percentual
+        self.assertEqual(aco.saldo_com_pendencias, D("300.00"))
+        self.assertEqual(aco.faixa[0], "atencao")
+
+    def test_09_comparacao_por_grupo_so_onde_o_budget_detalha(self):
+        ui = self.ui()
+        comp = self.cat(ui, "componentes")
+        self.assertTrue(comp.grupo_comparavel)
+        motores = comp.grupos["Motores e redutores"].valores
+        self.assertEqual((motores.orcado, motores.comprado, motores.faixa[0]), (D("2000.00"), D("2500.00"), "desvio"))
+        correias = comp.grupos["Correias, polias e transmissão"].valores
+        self.assertEqual((correias.em_aprovacao, correias.pct_comprometido), (D("800.00"), D("80.00")))
+        aco = self.cat(ui, "aco")
+        self.assertFalse(aco.grupo_comparavel)  # budget de aço por equipamento, sem grupo
+        self.assertEqual(aco.grupos["Chapas"].valores.faixa[0], "nao_comparavel")
+        self.assertIsNone(aco.grupos["Chapas"].valores.saldo_com_pendencias)
+
+    def test_10_acima_do_budget_e_nao_previsto(self):
+        ui = self.ui()
+        comp = self.cat(ui, "componentes").valores
+        self.assertTrue(comp.acima_do_budget)
+        self.assertEqual((comp.comprometido, comp.desvio, comp.pct_comprometido), (D("3300.00"), D("299.99"),
+                                                                                    D("110.00")))
+        fab = self.cat(ui, "fabricacao").valores  # luva: T1 tem budget, mas não nesta categoria
+        self.assertEqual((fab.orcado, fab.nao_previsto, fab.faixa[0]), (D("0"), D("150.00"), "sem_referencia"))
+        ind = ui["indicadores"]
+        self.assertEqual([cn.categoria for cn in ind["categorias_acima"]], ["componentes"])
+        self.assertEqual([(c.codigo, v) for c, v in ind["nao_previstas"]], [("T1", D("150.00"))])  # sem o a classificar
+        self.assertEqual([c.codigo for c in ind["contratos_sem_budget"]], ["T-2"])
+        self.assertEqual((ind["itens_a_classificar"], ind["valor_a_classificar"]), (1, D("100.00")))
+
+    def test_11_aprovado_e_em_aprovacao(self):
+        t = self.ui()["total"]
+        self.assertEqual((t.comprado, t.em_aprovacao, t.comprometido), (D("4650.00"), D("800.00"), D("5450.00")))
+        self.assertEqual(t.comprometido_previsto, D("4500.00"))
+        self.assertEqual(t.saldo_apos_aprovados, D("6900.01"))  # 10600,01 − 3700 previstos aprovados
+        self.assertEqual(t.saldo_com_pendencias, D("6100.01"))
+        so_aprovado = self.ui(medida="comprado")
+        comp = next(b for b in so_aprovado["barras"] if b["rotulo"] == "Componentes (itens comerciais)")
+        self.assertEqual(comp["medida"], D("2500.00"))
+
+    def test_12_consolidacao_soma_os_contratos_sem_misturar_referencia(self):
+        ui, t1 = self.ui(), self.ui({"contratos": [str(self.contrato.pk)]})
+        t2 = self.ui({"contratos": [str(self.outro.pk)]})
+        self.assertEqual(ui["total"].comprometido, t1["total"].comprometido + t2["total"].comprometido)
+        self.assertEqual(ui["total"].saldo_com_pendencias, t1["total"].saldo_com_pendencias)  # T-2 não reduz saldo
+        self.assertFalse(t2["total"].tem_referencia)
+        self.assertEqual(t2["total"].faixa[0], "sem_referencia")
+        self.assertEqual(sum((cn.valores.comprometido for cn in ui["categorias"]), D("0")), ui["total"].comprometido)
+        for cn in ui["categorias"]:  # níveis conciliam
+            self.assertEqual(sum((g.valores.comprometido for g in cn.grupos.values()), D("0")), cn.valores.comprometido)
+
+    def test_13_filtros_por_segmento_cliente_contrato_e_categoria(self):
+        self.assertEqual([c.codigo for c in self.ui({"segmentos": [str(self.fert.pk)]})["contratos"]], ["T1"])
+        self.assertEqual([c.codigo for c in self.ui({"segmentos": [str(self.mine.pk)]})["contratos"]], ["T-2"])
+        sem = Cliente.objects.create(organizacao=self.org, razao_social="Cliente sem segmento")
+        Contrato.objects.create(organizacao=self.org, cliente=sem, codigo="T3", titulo="Sem segmento",
+                                valor_bruto=D("1"), status=Contrato.Status.VIGENTE)
+        self.assertEqual([c.codigo for c in self.ui({"segmentos": ["sem"]})["contratos"]], ["T3"])
+        self.assertEqual(len(self.ui({"clientes": [str(sem.pk)]})["contratos"]), 1)
+        so_aco = self.ui({"categorias": ["aco"]})
+        self.assertEqual([cn.categoria for cn in so_aco["categorias"]], ["aco"])
+        self.assertEqual(so_aco["total"].comprometido, D("1900.00"))
+        por_seg = {v.rotulo: v for v in self.ui(perspectiva="segmento")["perspectivas"]}
+        self.assertEqual(por_seg["Mineração"].sem_budget, D("700.00"))
+        self.assertEqual(por_seg["Fertilizantes"].orcado, D("10600.01"))
+        por_emp = self.ui(perspectiva="empresa")["perspectivas"]
+        self.assertEqual([(v.rotulo, v.comprometido, v.comparavel) for v in por_emp],
+                         [("EMPRESA COMPRADORA", D("5450.00"), False)])
+
+    def test_14_painel_e_aba_do_contrato_mostram_os_mesmos_numeros(self):
+        aba = painel.serializar(resumo(self.contrato, hoje=date(2026, 12, 3))["ui"])
+        filtrado = painel.serializar(self.ui({"contratos": [str(self.contrato.pk)]}))
+        for chave in ("total", "categorias", "barras", "indicadores"):
+            self.assertEqual(aba[chave], filtrado[chave], chave)
+        self.client.force_login(self.diretoria)
+        js = self.client.get(f"/custos/?contrato={self.contrato.pk}&formato=json").json()
+        self.assertEqual(js["total"]["comprometido"], "4750.00")
+        r = self.client.get(f"/contratos/{self.contrato.pk}/?aba=custos")
+        self.assertContains(r, "4.750,00")
+
+    def test_15_permissoes_por_perfil(self):
+        url_budget = f"/compras/budgets/{self.contrato.pk}/importar/"
+        arquivo = SimpleUploadedFile("dia.xlsx", arquivo_itens(CENARIO).getvalue())
+        item = ItemPedido.objects.get(pedido__numero="306")
+        # Suprimentos: importa e classifica, não importa budget
+        self.client.force_login(self.suprimentos)
+        self.assertEqual(self.client.get("/compras/importacoes/").status_code, 200)
+        self.assertEqual(self.client.get(url_budget).status_code, 403)
+        self.assertEqual(self.client.get("/custos/").status_code, 200)
+        # Comercial: importa budget e consulta; não importa pedidos nem classifica
+        self.client.force_login(self.comercial)
+        self.assertEqual(self.client.get(url_budget).status_code, 200)
+        self.assertEqual(self.client.post("/compras/importacoes/", {"arquivo": arquivo}).status_code, 403)
+        self.assertEqual(self.client.post("/compras/itens/", {f"cat_{item.pk}": "engenharia"}).status_code, 403)
+        self.assertEqual(self.client.get("/custos/").status_code, 200)
+        # Financeiro (controladoria): só consulta
+        self.client.force_login(self.financeiro)
+        self.assertEqual(self.client.get("/custos/").status_code, 200)
+        self.assertEqual(self.client.get("/compras/itens/").status_code, 200)
+        self.assertEqual(self.client.get(url_budget).status_code, 403)
+        self.assertEqual(self.client.post("/compras/projetos/", {}).status_code, 403)
+        item.refresh_from_db()
+        self.assertEqual(item.categoria, "")
+        # Obra e PCP: sem acesso
+        for u in (self.obra, self.pcp):
+            self.client.force_login(u)
+            self.assertEqual(self.client.get("/custos/").status_code, 403)
+            self.assertEqual(self.client.get("/compras/importacoes/").status_code, 403)
+            self.assertContains(self.client.get(f"/contratos/{self.contrato.pk}/?aba=custos"), "não acessa os custos")
+
+    def test_16_sem_acesso_a_contrato_alheio(self):
+        self.client.force_login(self.intruso)  # gestor só do T-2
+        js = self.client.get("/custos/?formato=json").json()
+        self.assertEqual([c["codigo"] for c in js["contratos"]], ["T-2"])
+        self.assertEqual(js["total"]["comprometido"], "700.00")
+        self.assertEqual(self.client.get(f"/custos/?contrato={self.contrato.pk}&formato=json").json()["contratos"], [])
+        self.assertNotContains(self.client.get("/compras/budgets/"), ">T1<")
+        self.assertEqual(self.client.get(f"/compras/budgets/{self.contrato.pk}/importar/").status_code, 404)
+        r = self.client.get("/compras/itens/?filtro=todos")
+        self.assertNotContains(r, "MOTORREDUTOR")
+        self.assertContains(r, "CHAPA ASTM A36")
+        r = self.client.get("/compras/projetos/")
+        self.assertContains(r, "(sem acesso)")
+        self.assertNotContains(r, "13.749,00")  # valor dos pedidos do T1 fica oculto
+        item = ItemPedido.objects.get(pedido__numero="306")
+        self.client.post("/compras/itens/", {f"cat_{item.pk}": "engenharia"})
+        item.refresh_from_db()
+        self.assertEqual(item.categoria, "")
+
+    def test_17_classificacao_manual_preservada(self):
+        item = ItemPedido.objects.get(pedido__numero="304")
+        importacao.classificar(item, "montagem_despesas", self.suprimentos)
+        self.importar([dict(l, valor=160) if l["pedido"] == "304" else l for l in CENARIO])
+        item = ItemPedido.objects.get(pedido__numero="304")
+        self.assertEqual((item.categoria, item.origem_classificacao, item.valor), ("montagem_despesas", "manual",
+                                                                                  D("160.00")))
+        self.assertEqual(self.cat(self.ui(), "montagem_despesas").valores.comprometido_previsto, D("160.00"))
+
+    def test_18_sem_margem_nem_custo_total_no_json_e_na_aba(self):
+        self.client.force_login(self.suprimentos)
+        corpo = self.client.get("/custos/?formato=json").content.decode()
+        for proibido in ("margem", "custo_orcado", "valor_bruto", "receita"):
+            self.assertNotIn(proibido, corpo)
+        r = self.client.get(f"/contratos/{self.contrato.pk}/?aba=custos")
+        self.assertNotContains(r, "Margem orçada")
+
+    def test_19_resultado_da_importacao(self):
+        imp = self.cont["importacao"]
+        self.assertEqual((imp.pedidos, imp.novos, imp.projetos_novos, imp.projetos_sem_vinculo, imp.itens_pendentes),
+                         (7, 7, 2, 0, 1))
+        self.assertEqual(imp.itens_classificados, 6)
+        self.client.force_login(self.suprimentos)
+        r = self.client.get(f"/compras/importacoes/{imp.pk}/")
+        self.assertContains(r, "Resultado da importação")
+        self.assertContains(r, "EMPRESA COMPRADORA")
+        self.client.force_login(self.intruso)
+        self.assertEqual(self.client.get(f"/compras/importacoes/{imp.pk + 99}/").status_code, 404)
+
+    def test_20_exportacao_excel_com_os_mesmos_numeros(self):
+        self.client.force_login(self.diretoria)
+        r = self.client.get("/custos/?formato=xlsx")
+        self.assertEqual(r["Content-Type"], "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
+        ws = load_workbook(BytesIO(r.content)).active
+        total = next(row for row in ws.iter_rows(values_only=True) if row[0] == "Total")
+        self.assertEqual(D(str(total[8])), D("5450.00"))  # comprometido
+
+    def test_21_filtros_ficam_guardados_e_limpar(self):
+        self.client.force_login(self.diretoria)
+        self.assertEqual(self.client.get(f"/custos/?segmento={self.mine.pk}").status_code, 200)
+        r = self.client.get("/custos/")
+        self.assertRedirects(r, f"/custos/?segmento={self.mine.pk}")
+        r = self.client.get("/custos/?limpar=1")
+        self.assertRedirects(r, "/custos/")
+        self.assertEqual(self.client.get("/custos/").status_code, 200)
+
+    def test_22_projeto_religado_leva_pedidos_e_nao_desliga_com_pedidos(self):
+        proj = ProjetoOmie.objects.get(nome="T2_Obra_Teste")
+        self.client.force_login(self.diretoria)
+        self.client.post("/compras/projetos/", {f"proj_{proj.pk}": ""})
+        self.assertEqual(ProjetoOmie.objects.get(pk=proj.pk).contrato, self.outro)  # bloqueado: há pedidos
+        self.client.post("/compras/projetos/", {f"proj_{proj.pk}": str(self.contrato.pk)})
+        self.assertEqual(PedidoCompra.objects.get(numero="401").contrato, self.contrato)
+
+
+class TelasFase1(Cenario):
     def _upload(self, buf, nome):
         return SimpleUploadedFile(nome, buf.getvalue(),
                                   content_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
 
     def test_fluxo_completo_pela_tela(self):
+        # Comercial importa a revisão do budget pela carteira de budgets
+        self.client.force_login(self.comercial)
+        url = f"/compras/budgets/{self.contrato.pk}/importar/"
+        r = self.client.post(url, {"arquivo": self._upload(budget_ficticio(), "budget.xlsx")})
+        self.assertRedirects(r, url + "previa/")
+        self.assertContains(self.client.get(r.url), "10.600,01")
+        r = self.client.post(url + "previa/", {"acao": "confirmar", "justificativa": "Revisão de teste", "cat_0": "aco"})
+        self.assertRedirects(r, "/compras/budgets/")
+        self.assertContains(self.client.get("/compras/budgets/"), "Revisado (rev. 2)")
+        # Suprimentos importa o arquivo do dia e cadastra uma empresa de faturamento direto
         self.client.force_login(self.suprimentos)
-        r = self.client.post(f"/compras/contrato/{self.contrato.pk}/importar-budget/",
-                             {"arquivo": self._upload(budget_ficticio(), "budget.xlsx")})
-        self.assertRedirects(r, f"/compras/contrato/{self.contrato.pk}/importar-budget/previa/")
+        arq = arquivo_itens([{"pedido": "501", "projeto": "T1_Obra_Teste", "descricao": "PARAFUSO M16", "valor": 90}],
+                            empresa="Fábrica Fictícia Ltda.")
+        r = self.client.post("/compras/importacoes/", {"arquivo": self._upload(arq, "fd.xlsx")})
+        self.assertRedirects(r, "/compras/importacoes/previa/")
         r = self.client.get(r.url)
-        self.assertContains(r, "10.600,01")
-        r = self.client.post(f"/compras/contrato/{self.contrato.pk}/importar-budget/previa/",
-                             {"acao": "confirmar", "justificativa": "Vale a soma das linhas", "cat_0": "aco"})
+        self.assertContains(r, "FABRICA FICTICIA")  # lido do título, ainda não cadastrado
+        r = self.client.post("/compras/importacoes/previa/", {"empresa": "__nova__", "nova_empresa": "FABRICA FICTICIA",
+                                                              "nova_empresa_tipo": "direto",
+                                                              "proj_0": str(self.contrato.pk)})
+        imp = ImportacaoOmie.objects.latest("quando")
+        self.assertRedirects(r, f"/compras/importacoes/{imp.pk}/")
+        self.assertEqual((imp.empresa, imp.usuario), ("FABRICA FICTICIA", self.suprimentos))
+        self.assertEqual(EmpresaCompradora.objects.get(nome="FABRICA FICTICIA").tipo, "direto")
+        r = self.client.get("/compras/importacoes/")
+        self.assertContains(r, "FABRICA FICTICIA</b> atualizada <b>hoje")
+        # classificação em lote
+        item = ItemPedido.objects.get(pedido__numero="306")
+        r = self.client.post("/compras/itens/?filtro=pendentes", {"sel": [str(item.pk)], "categoria_lote": "engenharia"})
         self.assertEqual(r.status_code, 302)
-        r = self.client.post("/compras/importar-pedidos/", {"arquivo": self._upload(pedidos_ficticios(), "pc.xlsx")})
-        self.assertRedirects(r, "/compras/importar-pedidos/previa/")
-        r = self.client.get("/compras/importar-pedidos/previa/")
-        self.assertContains(r, "T1_Obra_Teste")
-        self.assertContains(r, "sugerido pelo código do contrato")
-        r = self.client.post("/compras/importar-pedidos/previa/",
-                             {"empresa": "Empresa Compradora Ltda", "proj_0": str(self.contrato.pk), "proj_1": ""})
-        self.assertEqual(ImportacaoOmie.objects.get().usuario, self.suprimentos)
-        self.assertRedirects(r, "/compras/itens/")
-        self.assertEqual(PedidoCompra.objects.filter(empresa="EMPRESA COMPRADORA LTDA").count(), 3)
-        item = ItemPedido.objects.get(pedido__numero="101")
-        r = self.client.post("/compras/itens/", {f"cat_{item.pk}": "aco"})
         item.refresh_from_db()
-        self.assertEqual(item.categoria, "aco")
-        self.assertEqual(item.origem_classificacao, "manual")
-        r = self.client.get("/compras/itens/?filtro=todos")
-        self.assertContains(r, "atualizados <b>hoje")
+        self.assertEqual((item.categoria, item.origem_classificacao), ("engenharia", "manual"))
+        self.assertContains(self.client.get("/compras/itens/?q=retrabalho&filtro=todos"), "SERVICO DE RETRABALHO")
+        # aba do contrato é só consulta
         r = self.client.get(f"/contratos/{self.contrato.pk}/?aba=custos")
-        self.assertContains(r, "Compras × budget")
-        self.assertContains(r, "O que foi comprado")
-        self.assertContains(r, "Aço (matéria-prima)")
-        self.assertNotContains(r, "Margem orçada")  # suprimentos não vê margem
+        for texto in ("Compras × budget", "O que foi comprado", "Aço (matéria-prima)", "Ver na Gestão de Custos"):
+            self.assertContains(r, texto)
+        self.assertNotContains(r, "Importar budget")
+        self.assertNotContains(r, 'type="file"')
+        # painel consolidado
+        r = self.client.get("/custos/")
+        self.assertContains(r, "Previsto × comprometido por categoria")
+        self.assertContains(r, "Componentes (itens comerciais)")
 
-    def test_perfis_sem_acesso(self):
-        self.client.force_login(self.financeiro)  # membro do contrato, mas fora de compras
-        self.assertEqual(self.client.get("/compras/itens/").status_code, 403)
-        self.assertEqual(self.client.get("/compras/importar-pedidos/").status_code, 403)
-        self.assertEqual(self.client.get(f"/compras/contrato/{self.contrato.pk}/importar-budget/").status_code, 403)
-        r = self.client.get(f"/contratos/{self.contrato.pk}/?aba=custos")
-        self.assertContains(r, "não acessa os custos")
-        self.client.force_login(self.intruso)  # gestor de outro contrato
-        self.assertEqual(self.client.get(f"/compras/contrato/{self.contrato.pk}/importar-budget/").status_code, 404)
+    def test_paginas_abrem_para_cada_perfil_com_acesso(self):
+        imp = self.cont["importacao"]
+        for u in (self.diretoria, self.gestor, self.suprimentos, self.comercial, self.financeiro):
+            self.client.force_login(u)
+            for url in ("/compras/importacoes/", "/compras/budgets/", "/compras/itens/", "/compras/projetos/",
+                        f"/compras/importacoes/{imp.pk}/", "/custos/?perspectiva=contrato",
+                        "/custos/?perspectiva=empresa&base=original&medida=comprado",
+                        f"/contratos/{self.contrato.pk}/?aba=custos"):
+                self.assertEqual(self.client.get(url).status_code, 200, (u.username, url))
+            self.client.get("/custos/?limpar=1")
+        self.assertRedirects(self.client.get("/compras/"), "/compras/importacoes/")
 
-    def test_nao_classifica_item_de_contrato_alheio(self):
-        dados = importacao.ler_pedidos(pedidos_ficticios())
-        importacao.gravar_pedidos(self.org, dados, dados["empresa"], {"T1_Obra_Teste": self.contrato})
-        item = ItemPedido.objects.get(pedido__numero="101")
-        self.client.force_login(self.intruso)
-        self.client.post("/compras/itens/", {f"cat_{item.pk}": "aco"})
-        item.refresh_from_db()
-        self.assertEqual(item.categoria, "")
+
+class CarteiraBudgets(Cenario):
+    def test_carteira_usa_o_mesmo_comprometido_do_painel(self):
+        linhas = {l["c"].codigo: l for l in painel.carteira_budgets(Contrato.objects.all())}
+        self.assertEqual(linhas["T1"]["compras"], self.ui({"contratos": [str(self.contrato.pk)]})["total"].comprometido)
+        self.assertEqual(linhas["T-2"]["situacao"][0], "sem_budget")
+        self.assertIn("importar o budget", linhas["T-2"]["pendencias"])
+        self.assertEqual(linhas["T1"]["pendencias"], ["diferença para o resumo da planilha", "1 item(ns) a classificar"])

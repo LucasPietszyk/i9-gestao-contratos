@@ -1,7 +1,7 @@
 from django import forms
 from django.contrib import admin
 
-from contratos.models import (BlocoFaturamento, Cliente, CondicaoComercial, Contrato, ContratoMembro,
+from contratos.models import (BlocoFaturamento, Cliente, Segmento, CondicaoComercial, Contrato, ContratoMembro,
                               ContratoRevisao, EmpresaFaturadora, ItemContrato)
 
 
@@ -50,8 +50,16 @@ class BlocoInline(admin.TabularInline):
 
 @admin.register(Cliente)
 class ClienteAdmin(admin.ModelAdmin):
-    list_display = ("razao_social", "unidade", "cnpj", "organizacao")
+    list_display = ("razao_social", "unidade", "cnpj", "segmento", "organizacao")
+    list_filter = ("segmento",)
     search_fields = ("razao_social", "cnpj")
+
+
+@admin.register(Segmento)
+class SegmentoAdmin(admin.ModelAdmin):
+    """Lista editável de segmentos (D48). Desative em vez de apagar: clientes antigos continuam no segmento."""
+    list_display = ("nome", "ativo", "organizacao")
+    list_filter = ("ativo",)
 
 
 class CondicaoInline(admin.StackedInline):

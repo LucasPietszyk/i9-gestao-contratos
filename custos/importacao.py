@@ -26,10 +26,10 @@ from django.utils import timezone
 from openpyxl import load_workbook
 
 from contratos.importacao import numero
-from custos.models import (Categoria, ImportacaoOmie, ItemPedido, LinhaOrcamento, OrcamentoCompras, Origem,
+from custos.models import (Categoria, EmpresaCompradora, ImportacaoOmie, ItemPedido, LinhaOrcamento, OrcamentoCompras, Origem,
                            PedidoCompra, ProjetoOmie, SugestaoCategoria)
 from dominio import calculos as calc
-from dominio.classificacao import por_regra
+from dominio.classificacao import grupo_do_budget, por_regra
 
 C = Categoria
 
@@ -203,12 +203,13 @@ def _br(valor):
     return texto.replace(",", "X").replace(".", ",").replace("X", ".")
 
 
-def _linha(secao, grupo, codigo, descricao, cel, categoria, valor, origem, peso=None):
+def _linha(secao, equipamento, codigo, descricao, cel, categoria, valor, origem, peso=None):
     try:
         qtd = numero(cel("quantidade")) if cel("quantidade") not in (None, "") else Decimal("0")
     except ValueError:
         qtd = Decimal("0")
-    return {"secao": secao, "grupo": grupo[:200], "codigo": codigo[:30], "descricao": descricao[:300],
+    return {"secao": secao, "equipamento": equipamento[:200], "codigo": codigo[:30], "descricao": descricao[:300],
+            "grupo": grupo_do_budget(descricao, str(categoria)),
             "unidade": str(cel("unidade") or "").strip()[:12], "quantidade": str(calc.quantidade(qtd)),
             "peso_kg": str(calc.quantidade(peso)) if peso else "", "categoria": str(categoria),
             "valor": str(calc.dinheiro(valor)), "origem": origem}
@@ -267,6 +268,12 @@ def _linhas_da_secao(chave, nome_secao, bruto, avisos):
     return linhas
 
 
+def ajustar_categoria(linha, categoria):
+    """Troca a categoria de uma linha da prévia e recalcula o grupo pelas regras."""
+    linha["categoria"] = categoria
+    linha["grupo"] = grupo_do_budget(linha["descricao"], categoria)
+
+
 def total_por_categoria(linhas):
     tot = OrderedDict((c, Decimal("0")) for c in Categoria.values)
     for l in linhas:
@@ -294,7 +301,8 @@ def gravar_budget(contrato, previa, justificativa, usuario, arquivo=""):
         contrato=contrato, numero=(anterior.numero + 1) if anterior else 1, arquivo=arquivo[:200],
         total_linhas=total, total_resumo=total_resumo, justificativa=justificativa, vigente=True, criado_por=usuario)
     LinhaOrcamento.objects.bulk_create([
-        LinhaOrcamento(orcamento=orc, ordem=n, secao=l["secao"][:80], grupo=l["grupo"], codigo=l["codigo"],
+        LinhaOrcamento(orcamento=orc, ordem=n, secao=l["secao"][:80], equipamento=l.get("equipamento", ""),
+                       grupo=l.get("grupo", ""), codigo=l["codigo"],
                        descricao=l["descricao"], unidade=l["unidade"], quantidade=Decimal(l["quantidade"]),
                        peso_kg=Decimal(l["peso_kg"]) if l["peso_kg"] else None, categoria=l["categoria"],
                        valor=Decimal(l["valor"]))
@@ -364,6 +372,14 @@ def _data(valor, com_hora=False):
         else:
             return None
     return dt.isoformat() if com_hora else dt.date().isoformat()
+
+
+def _inteiro(valor):
+    try:
+        n = int(Decimal(str(valor)))
+        return n if n > 0 else None
+    except Exception:
+        return None
 
 
 def ler_pedidos(arquivo):
@@ -473,7 +489,8 @@ def ler_pedidos(arquivo):
                                                 if "quantidade_recebida" in cols else ""),
                         "valor_unitario": (str(numero(cel(l, "valor_unitario")))
                                            if cel(l, "valor_unitario") not in (None, "") else ""),
-                        "valor": str(calc.dinheiro(numero(cel(l, "valor_item"))))}
+                        "valor": str(calc.dinheiro(numero(cel(l, "valor_item")))),
+                        "item_omie": _inteiro(cel(l, "item"))}
                 p = pedidos.setdefault(num, {**cab, "itens": [], "valor": "0"})
                 for k, v in cab.items():  # campos do pedido vazios numa linha e preenchidos noutra
                     if v and not p.get(k):
@@ -534,12 +551,27 @@ def resumo_projetos(dados):
 
 
 def empresa_padrao(organizacao, lida=""):
-    if lida:
-        return lida.strip().upper()
-    ultima = ImportacaoOmie.objects.filter(organizacao=organizacao).first()
+    """Empresa compradora sugerida na prévia: a do título do arquivo (se cadastrada), senão a da última importação,
+    senão a única cadastrada. Devolve o nome padronizado ("" se não houver sugestão)."""
+    ativas = list(EmpresaCompradora.objects.filter(organizacao=organizacao, ativa=True).values_list("nome", flat=True))
+    if lida and empresa_canonica(lida) in ativas:
+        return empresa_canonica(lida)
+    ultima = ImportacaoOmie.objects.filter(organizacao=organizacao, empresa__in=ativas).first()
     if ultima:
         return ultima.empresa
-    return (PedidoCompra.objects.filter(organizacao=organizacao).values_list("empresa", flat=True).first() or "")
+    return ativas[0] if len(ativas) == 1 else ""
+
+
+def cadastrar_empresa(organizacao, nome, tipo="propria"):
+    """Cadastra (ou reativa) uma empresa compradora com o nome padronizado."""
+    nome = empresa_canonica(nome)
+    if not nome:
+        raise calc.RegraViolada("Informe o nome da empresa compradora.")
+    empresa, _ = EmpresaCompradora.objects.get_or_create(organizacao=organizacao, nome=nome, defaults={"tipo": tipo})
+    if not empresa.ativa:
+        empresa.ativa = True
+        empresa.save()
+    return empresa
 
 
 def chave_produto(codigo_produto, descricao):
@@ -562,20 +594,40 @@ CAMPOS_PEDIDO = ("fornecedor", "fornecedor_razao", "fornecedor_cnpj", "situacao"
 CAMPOS_ITEM = ("descricao", "codigo_produto", "unidade", "quantidade", "quantidade_recebida", "valor")
 
 
+SUFIXOS_EMPRESA = r"\b(LTDA|LTD|S ?A|S/A|ME|EPP|EIRELI|SOCIEDADE ANONIMA|LIMITADA)\b"
+
+
+def empresa_canonica(nome):
+    """Nome padronizado da empresa compradora: sem acento, pontuação nem sufixo societário
+    ("Praf Industrial Ltda." e "PRAF INDUSTRIAL LTDA" viram "PRAF INDUSTRIAL")."""
+    texto = calc._texto(nome).upper()
+    texto = re.sub(r"[^A-Z0-9/ ]", " ", texto)
+    texto = re.sub(SUFIXOS_EMPRESA, " ", texto)
+    return re.sub(r"\s+", " ", texto).strip()[:200]
+
+
 @transaction.atomic
 def gravar_pedidos(organizacao, dados, empresa, contrato_por_projeto, usuario=None, arquivo=""):
-    """Grava os pedidos dos projetos ligados a um contrato e registra a importação. Devolve contagens.
+    """Grava os pedidos dos projetos ligados a um contrato e registra a importação (tudo ou nada).
 
     contrato_por_projeto: {projeto: Contrato ou None}; None = não importar. A escolha fica salva.
-    Reimportar não duplica (chave: empresa + número). Itens classificados à mão mantêm a categoria.
+    Reimportar não duplica (chave: empresa padronizada + número). Itens classificados à mão mantêm a categoria.
+    Pedido que não veio no arquivo não é cancelado: só aparece como "ausente no último arquivo".
+    Devolve as contagens, com "importacao" = o registro criado.
     """
     if dados["erros"]:
         raise calc.RegraViolada("Corrija os erros da prévia antes de importar.")
-    empresa = (empresa or "").strip().upper()[:200]
-    if not empresa:
-        raise calc.RegraViolada("Informe a empresa compradora (como no Omie).")
+    if not isinstance(empresa, EmpresaCompradora):
+        nome = empresa_canonica(empresa)
+        empresa = EmpresaCompradora.objects.filter(organizacao=organizacao, nome=nome, ativa=True).first()
+        if empresa is None:
+            raise calc.RegraViolada(f"Empresa compradora \"{nome or '—'}\" não cadastrada. Escolha uma da lista "
+                                    "ou peça o cadastro (Cadastros auxiliares › Empresas compradoras).")
+    empresa = empresa.nome
     agora = timezone.now()
     cont = {"novos": 0, "atualizados": 0, "iguais": 0, "ignorados": 0, "itens": 0}
+    ja_existiam = set(ProjetoOmie.objects.filter(organizacao=organizacao, nome__in=list(contrato_por_projeto))
+                      .values_list("nome", flat=True))
     for projeto, contrato in contrato_por_projeto.items():
         vinculo = ProjetoOmie.objects.filter(organizacao=organizacao, nome=projeto).first()
         if vinculo is None:
@@ -583,7 +635,7 @@ def gravar_pedidos(organizacao, dados, empresa, contrato_por_projeto, usuario=No
         elif vinculo.contrato_id != (contrato.pk if contrato else None):
             vinculo.contrato, vinculo.atualizado_por = contrato, usuario
             vinculo.save()
-    tocados = []
+    tocados, vistos = [], []
     for p in dados["pedidos"]:
         contrato = contrato_por_projeto.get(p["projeto"]) if p["projeto"] else None
         if contrato is None:
@@ -617,13 +669,33 @@ def gravar_pedidos(organizacao, dados, empresa, contrato_por_projeto, usuario=No
             cont["novos" if novo else "atualizados"] += 1
         else:
             cont["iguais"] += 1
-    ImportacaoOmie.objects.create(organizacao=organizacao, empresa=empresa, quando=agora, usuario=usuario,
-                                  arquivo=arquivo[:200],
-                                  formato=dados["formato"], pedidos=len(dados["pedidos"]),
-                                  numeros=[p["numero"] for p in dados["pedidos"]],
-                                  itens=sum(len(p["itens"] or []) for p in dados["pedidos"]),
-                                  **{k: cont[k] for k in ("novos", "atualizados", "iguais", "ignorados")})
+        vistos.append(pedido.pk)
     cont["classificados"] = reclassificar(organizacao, PedidoCompra.objects.filter(pk__in=tocados))
+
+    # resultado da importação (item 5 da especificação)
+    projetos, sem_projeto = resumo_projetos(dados)
+    sem_vinculo = [{"projeto": nome, "pedidos": info["pedidos"], "valor": str(info["valor"])}
+                   for nome, info in projetos.items() if contrato_por_projeto.get(nome) is None]
+    itens_arquivo = ItemPedido.objects.filter(pedido_id__in=vistos)
+    divergentes = []
+    for pedido in PedidoCompra.objects.filter(pk__in=vistos).prefetch_related("itens"):
+        soma = sum((i.valor for i in pedido.itens.all()), Decimal("0"))
+        if soma != pedido.valor:
+            divergentes.append({"numero": pedido.numero, "valor_pedido": str(pedido.valor), "soma_itens": str(soma)})
+    imp = ImportacaoOmie.objects.create(
+        organizacao=organizacao, empresa=empresa, quando=agora, usuario=usuario, arquivo=arquivo[:200],
+        formato=dados["formato"], pedidos=len(dados["pedidos"]), numeros=[p["numero"] for p in dados["pedidos"]],
+        itens=sum(len(p["itens"] or []) for p in dados["pedidos"]),
+        sem_projeto=sem_projeto["pedidos"], projetos_novos=len(set(projetos) - ja_existiam),
+        projetos_sem_vinculo=len(sem_vinculo),
+        itens_classificados=itens_arquivo.filter(pedido_id__in=tocados).exclude(categoria="")
+        .exclude(origem_classificacao=Origem.MANUAL).count(),
+        itens_pendentes=itens_arquivo.filter(categoria="").count(), divergencias=len(divergentes),
+        detalhes={"projetos_novos": sorted(set(projetos) - ja_existiam), "projetos_sem_vinculo": sem_vinculo,
+                  "divergencias": divergentes[:200], "avisos": dados.get("avisos", []),
+                  "sem_situacao": not dados.get("tem_situacao", True)},
+        **{k: cont[k] for k in ("novos", "atualizados", "iguais", "ignorados")})
+    cont["importacao"] = imp
     return cont
 
 
@@ -642,7 +714,8 @@ def _itens(pedido, p, novo):
         return [dict(sintetico=True, descricao=descricao, valor=Decimal(p["valor"]), **manter)]
     novos = []
     for item in p["itens"]:
-        novos.append(dict(sintetico=False, codigo_produto=item["codigo_produto"], descricao=item["descricao"],
+        novos.append(dict(sintetico=False, item_omie=item.get("item_omie"),
+                          codigo_produto=item["codigo_produto"], descricao=item["descricao"],
                           unidade=item["unidade"], quantidade=Decimal(item["quantidade"]),
                           quantidade_recebida=Decimal(item["quantidade_recebida"]) if item["quantidade_recebida"] else None,
                           valor_unitario=Decimal(item["valor_unitario"]) if item["valor_unitario"] else None,
@@ -673,9 +746,20 @@ def _gravar_itens(pedido, novos):
 # =========================================================================== classificação
 
 def aprendidas(organizacao):
-    """{(tipo, chave): (categoria, grupo)} das correções manuais da organização."""
-    return {(s.tipo, s.chave): (s.categoria, s.grupo)
-            for s in SugestaoCategoria.objects.filter(organizacao=organizacao)}
+    """{(tipo, chave): (categoria, grupo)} das correções manuais da organização.
+
+    Fornecedor só entra quando todas as correções manuais dos itens dele caíram na mesma categoria: um
+    fornecedor que vende de tudo (aço e parafuso, por exemplo) não classifica sozinho os próximos pedidos."""
+    cache = {(s.tipo, s.chave): (s.categoria, s.grupo)
+             for s in SugestaoCategoria.objects.filter(organizacao=organizacao)}
+    por_fornecedor = {}
+    for item in (ItemPedido.objects.filter(pedido__organizacao=organizacao, origem_classificacao=Origem.MANUAL)
+                 .select_related("pedido")):
+        por_fornecedor.setdefault(chave_fornecedor(item.pedido), set()).add(item.categoria)
+    for chave in [k for k in cache if k[0] == "fornecedor"]:
+        if len(por_fornecedor.get(chave[1], set())) != 1:
+            del cache[chave]
+    return cache
 
 
 def automatica(item, cache):

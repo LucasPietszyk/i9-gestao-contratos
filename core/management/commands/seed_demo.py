@@ -8,6 +8,7 @@ BM1 liberado e BM2 em rascunho.
     python manage.py seed_demo --reset    # apaga a base de demonstração e recria
 """
 from datetime import date
+from io import BytesIO
 from pathlib import Path
 from decimal import Decimal
 
@@ -160,5 +161,97 @@ class Command(BaseCommand):
                                pcp, desconto_direto=Decimal("0"),
                                observacoes={itens["2.3"].pk: "EC-01 pronto, aguardando pintura"})
 
+        compras_demo(org, contrato, c2, cliente, cliente2, usuarios)
+
         self.stdout.write(self.style.SUCCESS(
-            f"Demonstração criada: {len(USUARIOS)} usuários (senha {SENHA}), 2 contratos, BM1 liberado e BM2 em rascunho."))
+            f"Demonstração criada: {len(USUARIOS)} usuários (senha {SENHA}), 2 contratos, BM1 liberado e BM2 em rascunho,"
+            " budget de compras e pedidos do Omie fictícios."))
+
+
+def _planilha(linhas):
+    from openpyxl import Workbook
+
+    wb = Workbook()
+    for l in linhas:
+        wb.active.append(l)
+    buf = BytesIO()
+    wb.save(buf)
+    buf.seek(0)
+    return buf
+
+
+BUDGET_DEMO = [
+    ["1. EQUIPAMENTOS – AÇO, USINAGEM E PINTURA"],
+    ["ITEM", "DESCRIÇÃO DO EQUIPAMENTO", "QTD.", "UN.", "PESO COMPRA (kg)", "AÇO (R$)", "USINAGEM (R$)",
+     "PESO P/ COTAÇÃO PINTURA (kg)", "PINTURA (R$)"],
+    [1, "EQUIPAMENTO 1 – SILO E TRANSPORTADOR", "Incluir?", "S", 30000, 180000, 25000, 30000, 60000],
+    ["1.1", "SILO 500 T", 1, "PÇ", 20000, 120000, 15000, 20000, 40000],
+    ["1.2", "TRANSPORTADOR DE CORREIA TC-01", 1, "PÇ", 10000, 60000, 10000, 10000, 20000],
+    [None],
+    ["2. COMPONENTES – VALOR DE AQUISIÇÃO DO COMERCIAL"],
+    ["ITEM", "EQUIPAMENTO / COMPONENTE", "QTD.\n(total)", "UN.", "BUDGET COMPRA (R$)"],
+    [1, "EQUIPAMENTO 1 – SILO E TRANSPORTADOR"],
+    ["1.1", "TRANSPORTADOR TC-01", 1, "PÇ", 95000],
+    ["1.1.1", "MOTORREDUTOR 15CV", 2, "PÇ", 60000],
+    ["1.1.2", "CORREIA 24POL", 120, "M", 35000],
+    [2, "EQUIPAMENTO 2 – ELÉTRICA / AUTOMAÇÃO", None, None, 40000],
+    ["2.1", "PAINEL DE COMANDO", 1, "PÇ", 40000],
+    [None],
+    ["4. EQUIPAMENTOS DE IÇAMENTO"], ["ITEM", "DESCRIÇÃO", "BUDGET COMPRA (R$)"], ["4.1", "Caminhão Munck", 18000],
+    [None],
+    ["6. FRETE / LOGÍSTICA"], ["ITEM", "DESCRIÇÃO", "BUDGET COMPRA (R$)"], ["6.1", "Frete", 12000],
+]
+
+CAB_OMIE = ["Situação", "Situação da Aprovação", "Previsão de Entrega (completa)", "Fornecedor (Nome Fantasia)",
+            "Pedido de Compra", "Descrição do Produto (completa)", "Unidade", "Quantidade", "Quantidade Recebida",
+            "Total da Nota Fiscal", "Projeto", "Código do Produto", "Fornecedor (CNPJ/CPF)"]
+# situação, aprovação, previsão, fornecedor, pedido, descrição, un, qtd, recebida, valor, projeto, código
+PEDIDOS_DEMO = [
+    ("Recebido", "Aprovado", date(2026, 8, 20), "AÇOS EXEMPLO", 1001, "CHAPA ASTM A36 6,35MM", "KG", 12000, 12000,
+     78000, "DEMO001_Fabricacao", "CH635"),
+    ("Recebido", "Aprovado", date(2026, 8, 20), "AÇOS EXEMPLO", 1001, "PERFIL W 200X26,6", "KG", 6000, 6000, 45000,
+     "DEMO001_Fabricacao", "W200"),
+    ("Aguardando entrega", "Aprovado", date(2026, 11, 10), "MOTORES EXEMPLO", 1002, "MOTORREDUTOR 15CV", "PC", 2, 0,
+     66000, "DEMO001_Fabricacao", "MR15"),
+    ("Aguardando entrega", "Aguardando Aprovação", date(2027, 1, 15), "CORREIAS EXEMPLO", 1003, "CORREIA 24POL EP400",
+     "M", 120, 0, 31000, "DEMO001_Fabricacao", "CR24"),
+    ("Aguardando entrega", "Aprovado", date(2027, 1, 20), "TINTAS EXEMPLO", 1004, "TINTA EPOXI", "GL", 40, 0, 9500,
+     "DEMO001_Fabricacao", "TE01"),
+    ("Recebido", "Aprovado", date(2026, 9, 5), "EPI EXEMPLO", 1005, "LUVA VAQUETA", "PR", 200, 200, 3200,
+     "DEMO001_Montagem", "LV01"),
+    ("Cancelado", "Aprovado", date(2026, 9, 5), "AÇOS EXEMPLO", 1006, "CHAPA ASTM A36 9,5MM", "KG", 1000, 0, 7000,
+     "DEMO001_Fabricacao", "CH95"),
+    ("Aguardando entrega", "Aprovado", date(2026, 12, 20), "SERVIÇOS EXEMPLO", 1007, "SERVICO DE CALDEIRARIA",
+     "UN", 1, 0, 14000, "DEMO001_Fabricacao", "SV01"),
+    ("Aguardando entrega", "Aprovado", date(2027, 2, 10), "AÇOS EXEMPLO", 2001, "CHAPA ASTM A36 6,35MM", "KG", 3000, 0,
+     19500, "DEMO002_Retrofit", "CH635"),
+]
+
+
+def compras_demo(org, contrato, c2, cliente, cliente2, usuarios):
+    """Gestão de Compras/Custos: segmentos, empresa compradora, budget do DEMO-001 e pedidos dos dois contratos."""
+    from contratos.models import Segmento
+    from custos import importacao
+    from custos.models import EmpresaCompradora
+
+    alimentos = Segmento.objects.create(organizacao=org, nome="Alimentos")
+    fertilizantes = Segmento.objects.create(organizacao=org, nome="Fertilizantes")
+    cliente.segmento, cliente2.segmento = alimentos, fertilizantes
+    cliente.save()
+    cliente2.save()
+    EmpresaCompradora.objects.create(organizacao=org, nome="I9TMG PROJETOS INDUSTRIAIS")
+    EmpresaCompradora.objects.create(organizacao=org, nome="FORNECEDOR DIRETO EXEMPLO",
+                                     tipo=EmpresaCompradora.Tipo.FATURAMENTO_DIRETO)
+    ContratoMembro.objects.create(contrato=contrato, usuario=usuarios["suprimentos"])
+    previa = importacao.ler_budget(_planilha(BUDGET_DEMO))
+    assert not previa["erros"], previa["erros"]
+    importacao.gravar_budget(contrato, previa, "", usuarios["comercial"], "budget_demo.xlsx")
+    linhas = [["I9TMG Projetos Industriais - Pedidos de Compra e Importação de Mercadorias - Por Previsão de Entrega"],
+              CAB_OMIE]
+    for sit, apr, prev, forn, num, desc, un, qtd, rec, valor, proj, cod in PEDIDOS_DEMO:
+        linhas.append([sit, apr, prev, forn, num, desc, un, qtd, rec, valor, proj, cod, "00.000.000/0001-00"])
+    dados = importacao.ler_pedidos(_planilha(linhas))
+    assert not dados["erros"], dados["erros"]
+    importacao.gravar_pedidos(org, dados, "I9TMG PROJETOS INDUSTRIAIS",
+                              {"DEMO001_Fabricacao": contrato, "DEMO001_Montagem": contrato, "DEMO002_Retrofit": c2},
+                              usuarios["suprimentos"], "pedidos_demo.xlsx")

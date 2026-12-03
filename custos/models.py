@@ -64,13 +64,16 @@ class LinhaOrcamento(Auditado):
     orcamento = models.ForeignKey(OrcamentoCompras, on_delete=models.CASCADE, related_name="linhas")
     ordem = models.PositiveIntegerField(default=0)
     secao = models.CharField("seção", max_length=80)
-    grupo = models.CharField("equipamento / grupo", max_length=200, blank=True)
+    equipamento = models.CharField("equipamento", max_length=200, blank=True,
+                                   help_text="Equipamento da planilha do orçamentista (ex.: EQUIPAMENTO 1 – …).")
     codigo = models.CharField("código", max_length=30, blank=True)
     descricao = models.CharField("descrição", max_length=300)
     unidade = models.CharField(max_length=12, blank=True)
     quantidade = models.DecimalField(default=0, **QTD)
     peso_kg = models.DecimalField("peso (kg)", null=True, blank=True, **QTD)
     categoria = models.CharField(max_length=20, choices=Categoria.choices)
+    grupo = models.CharField("grupo", max_length=80, blank=True,
+                             help_text="Mesmo grupo da classificação das compras; vazio = budget não detalhado por grupo.")
     valor = models.DecimalField(default=0, **DINHEIRO)
 
     class Meta:
@@ -129,6 +132,8 @@ class ItemPedido(Auditado):
     """Item do pedido: é a unidade de classificação. Sintético = pedido importado sem o detalhe dos itens."""
     pedido = models.ForeignKey(PedidoCompra, on_delete=models.CASCADE, related_name="itens")
     ordem = models.PositiveIntegerField(default=0)
+    item_omie = models.PositiveIntegerField("item no pedido (Omie)", null=True, blank=True,
+                                            help_text="Sequência do item no pedido, quando o relatório traz a coluna Item.")
     sintetico = models.BooleanField("pedido sem detalhe de itens", default=False)
     codigo_produto = models.CharField("código do produto", max_length=60, blank=True)
     descricao = models.CharField("descrição", max_length=300)
@@ -220,6 +225,14 @@ class ImportacaoOmie(models.Model):
     atualizados = models.PositiveIntegerField(default=0)
     iguais = models.PositiveIntegerField(default=0)
     ignorados = models.PositiveIntegerField(default=0)
+    sem_projeto = models.PositiveIntegerField("pedidos sem projeto", default=0)
+    projetos_novos = models.PositiveIntegerField(default=0)
+    projetos_sem_vinculo = models.PositiveIntegerField("projetos sem contrato", default=0)
+    itens_classificados = models.PositiveIntegerField("itens classificados automaticamente", default=0)
+    itens_pendentes = models.PositiveIntegerField("itens a classificar", default=0)
+    divergencias = models.PositiveIntegerField("pedidos com itens que não fecham", default=0)
+    detalhes = models.JSONField(default=dict, blank=True,
+                                help_text="Projetos novos e sem contrato, divergências e avisos da leitura.")
     numeros = models.JSONField("pedidos no arquivo", default=list,
                                help_text="Números dos pedidos que vieram no arquivo (para achar os que sumiram).")
 
@@ -227,3 +240,25 @@ class ImportacaoOmie(models.Model):
         verbose_name = "importação do Omie"
         verbose_name_plural = "importações do Omie"
         ordering = ["-quando", "-id"]
+
+
+class EmpresaCompradora(Auditado):
+    """Empresa que emite os pedidos de compra no Omie. Lista controlada: hoje a I9TMG; pode incluir empresas de
+    faturamento direto. O nome é guardado padronizado (sem pontuação nem sufixo societário) e é a chave dos pedidos."""
+    class Tipo(models.TextChoices):
+        PROPRIA = "propria", "Própria"
+        FATURAMENTO_DIRETO = "direto", "Faturamento direto"
+
+    organizacao = models.ForeignKey(Organizacao, on_delete=models.PROTECT)
+    nome = models.CharField("nome padronizado", max_length=200)
+    tipo = models.CharField(max_length=8, choices=Tipo.choices, default=Tipo.PROPRIA)
+    ativa = models.BooleanField(default=True)
+
+    class Meta:
+        verbose_name = "empresa compradora"
+        verbose_name_plural = "empresas compradoras"
+        ordering = ["nome"]
+        constraints = [models.UniqueConstraint(fields=["organizacao", "nome"], name="empresa_compradora_unica")]
+
+    def __str__(self):
+        return self.nome

@@ -50,6 +50,14 @@ def pct(valor):
 
 
 @register.filter
+def pct2(valor):
+    """Percentual com 2 casas (ex.: 106,25%); "–" sem base."""
+    if valor is None:
+        return "–"
+    return _br(valor, 2) + "%"
+
+
+@register.filter
 def get(dicionario, chave):
     return dicionario.get(chave) if dicionario else None
 
@@ -117,3 +125,11 @@ def pctfr(valor, total):
         return "–" if not t else _br(Decimal(str(valor or 0)) / t * 100, 2) + "%"
     except Exception:
         return "–"
+
+
+@register.filter
+def pessoa(usuario):
+    """Nome para exibir de um usuário (nome completo, senão login); "—" quando não há usuário."""
+    if not usuario:
+        return "—"
+    return usuario.get_full_name() or usuario.username

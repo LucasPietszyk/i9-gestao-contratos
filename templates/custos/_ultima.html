@@ -1,8 +1,0 @@
-{# Aviso da última atualização dos pedidos do Omie. Espera "ultima" = importacao.ultima_importacao(...) #}
-{% if not ultima %}
-  <div class="msg warning">Pedidos do Omie ainda não importados.{% if pode.gerir_compras %} <a href="{% url 'importar_pedidos' %}">Importar agora</a>.{% endif %}</div>
-{% elif ultima.dias == 0 %}
-  <div class="msg success">Pedidos do Omie atualizados <b>hoje às {{ ultima.imp.quando|date:"H:i" }}</b> por {{ ultima.imp.usuario.get_full_name|default:ultima.imp.usuario.username|default:"—" }} · {{ ultima.imp.arquivo }} ({% if ultima.imp.formato == "item" %}por item{% else %}por pedido{% endif %})</div>
-{% else %}
-  <div class="msg error"><b>Pedidos do Omie desatualizados:</b> última atualização em {{ ultima.imp.quando|date:"d/m/Y \à\s H:i" }} (há {{ ultima.dias }} dia{{ ultima.dias|pluralize }}) por {{ ultima.imp.usuario.get_full_name|default:ultima.imp.usuario.username|default:"—" }}.{% if pode.gerir_compras %} <a href="{% url 'importar_pedidos' %}">Importar o relatório de hoje</a>.{% endif %}</div>
-{% endif %}

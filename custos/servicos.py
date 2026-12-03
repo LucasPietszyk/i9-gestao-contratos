@@ -1,120 +1,68 @@
-"""Resumo de compras × budget do contrato e alertas. Cálculo em dominio.calculos; aqui só a leitura do banco."""
-from collections import OrderedDict
-from dataclasses import dataclass, field
-from datetime import date
+"""Aba Custos do contrato (consulta). Os números vêm de custos.painel — os mesmos do painel consolidado filtrado
+pelo contrato (teste de aceitação 16). Aqui só se juntam a lista de pedidos e os alertas do contrato."""
 from decimal import Decimal
 
-from django.utils import timezone
-
-from custos.models import Categoria, ImportacaoOmie
+from contratos.models import Contrato
+from custos import painel
+from custos.models import Categoria
 from dominio import calculos as calc
-
-
-@dataclass
-class ResumoCompras:
-    orcamento: object = None
-    linhas: list = field(default_factory=list)
-    total: object = None
-    pedidos: list = field(default_factory=list)
-    alertas: list = field(default_factory=list)
-    a_classificar: int = 0
-    comprado_por_grupo: list = field(default_factory=list)
-    ultima: dict | None = None
-    sem_situacao: Decimal = Decimal("0")
-    projetos: list = field(default_factory=list)
 
 
 def rotulo(categoria):
     return Categoria(categoria).label if categoria else "A classificar"
 
 
-def resumo(contrato, hoje: date | None = None) -> ResumoCompras:
-    hoje = hoje or timezone.localdate()
-    r = ResumoCompras(orcamento=contrato.orcamentos_compras.filter(vigente=True).first())
-    orcado = OrderedDict()
-    if r.orcamento:
-        por_cat = {}
-        for cat, valor in r.orcamento.linhas.values_list("categoria", "valor"):
-            por_cat[cat] = por_cat.get(cat, Decimal("0")) + valor
-        orcado = OrderedDict((c, por_cat[c]) for c in Categoria.values if c in por_cat)
-
-    from custos.importacao import ultima_importacao
-    r.ultima = ultima_importacao(contrato.organizacao)
-    r.projetos = list(contrato.projetos_omie.values_list("nome", flat=True))
-    ultimas = {}  # números do último arquivo de cada empresa compradora
-    for imp in ImportacaoOmie.objects.filter(organizacao=contrato.organizacao).only("empresa", "numeros")[:50]:
-        ultimas.setdefault(imp.empresa, set(imp.numeros))
-    partes, grupos = [], OrderedDict()
-    atrasados, sem_valor, em_aprovacao, nao_fecha, sem_situacao, fora_do_arquivo = [], [], [], [], [], []
+def resumo(contrato, hoje=None) -> dict:
+    ui = painel.custos_ui(Contrato.objects.filter(pk=contrato.pk), hoje=hoje)
+    ind = ui["indicadores"]
+    lista = list(contrato.orcamentos_compras.order_by("numero"))
+    vigente = next((o for o in reversed(lista) if o.vigente), None)
+    ultimas = {u["imp"].empresa: u for u in ui["ultimas_importacoes"]}
+    atrasados = {p.pk for p in ind["pedidos_atrasados"]}
+    pedidos, ausentes = [], []
     for p in contrato.pedidos_compra.prefetch_related("itens").order_by("previsao_entrega", "numero"):
         itens = list(p.itens.all())
         conta = calc.pedido_conta(p.situacao, p.situacao_aprovacao)
-        aprovado = calc.pedido_aprovado(p.situacao_aprovacao)
-        atrasado = conta and calc.pedido_atrasado(p.situacao, p.previsao_entrega, hoje)
-        pendentes = sum(1 for i in itens if not i.categoria)
-        soma_itens = sum((i.valor for i in itens), Decimal("0"))
-        r.pedidos.append({"p": p, "itens": itens, "conta": conta, "aprovado": aprovado, "atrasado": atrasado,
-                          "pendentes": pendentes, "categorias": sorted({rotulo(i.categoria) for i in itens})})
-        if not conta:
-            continue
-        for i in itens:
-            cat = grupos.setdefault(rotulo(i.categoria), {"total": Decimal("0"), "n": 0, "grupos": OrderedDict()})
-            g = cat["grupos"].setdefault(i.grupo or "Sem grupo", {"total": Decimal("0"), "itens": []})
-            cat["total"] += i.valor
-            cat["n"] += 1
-            g["total"] += i.valor
-            g["itens"].append((i, p))
-        if not p.situacao_aprovacao:
-            sem_situacao.append(p)
-        no_ultimo = ultimas.get(p.empresa)
-        if no_ultimo is not None and p.numero not in no_ultimo:
-            fora_do_arquivo.append(p)
-        r.a_classificar += pendentes
-        partes.extend((cat, v, aprovado) for cat, v in calc.partes_do_pedido(p.valor, [(i.categoria, i.valor) for i in itens]))
-        if atrasado:
-            atrasados.append(p)
-        if not p.valor:
-            sem_valor.append(p)
-        if not aprovado:
-            em_aprovacao.append(p)
-        if itens and soma_itens != p.valor:
-            nao_fecha.append(p)
-    r.linhas, r.total = calc.resumo_compras(orcado, partes)
-    for nome, cat in sorted(grupos.items(), key=lambda x: (x[0] == "A classificar", -x[1]["total"])):
-        cat["grupos"] = sorted(cat["grupos"].items(), key=lambda x: -x[1]["total"])
-        r.comprado_por_grupo.append((nome, cat))
-    for l in r.linhas:
-        l.rotulo = rotulo(l.categoria)
+        ultima = ultimas.get(p.empresa)
+        ausente = conta and ultima is not None and p.numero not in ultima["numeros"]
+        if ausente:
+            ausentes.append(p)
+        pedidos.append({"p": p, "itens": itens, "conta": conta, "aprovado": calc.pedido_aprovado(p.situacao_aprovacao),
+                        "atrasado": p.pk in atrasados, "ausente": ausente,
+                        "pendentes": sum(1 for i in itens if not i.categoria),
+                        "categorias": sorted({rotulo(i.categoria) for i in itens})})
 
-    def alerta(texto, pedidos=(), valor=None):
-        r.alertas.append({"texto": texto, "pedidos": ", ".join(p.numero for p in pedidos),
-                          "valor": valor if valor is not None else sum((p.valor for p in pedidos), Decimal("0"))})
+    alertas = []
 
-    if not r.orcamento:
-        alerta("Contrato sem budget de compras: importe a planilha do orçamentista.", valor=Decimal("0"))
-    if atrasados:
-        alerta("Entrega atrasada", atrasados)
-    if sem_valor:
-        alerta("Pedido sem valor", sem_valor)
-    if em_aprovacao:
-        sem = [p for p in em_aprovacao if p.situacao_aprovacao]
-        if sem:
-            alerta("Pedido sem aprovação no Omie (conta como em aprovação)", sem)
-    r.sem_situacao = sum((p.valor for p in sem_situacao), Decimal("0"))
-    if sem_situacao:
-        alerta(f"{len(sem_situacao)} pedido(s) sem Situação da Aprovação no arquivo do Omie (contam como em "
-               "aprovação): inclua a coluna no relatório", valor=sum((p.valor for p in sem_situacao), Decimal("0")))
-    if fora_do_arquivo:
-        alerta("Pedidos que não vieram no último arquivo do Omie (cancelados ou fora do período exportado)",
-               fora_do_arquivo)
-    if r.a_classificar:
-        sem_cat = next((l for l in r.linhas if l.categoria is None), None)
-        alerta(f"{r.a_classificar} item(ns) a classificar", valor=sem_cat.comprometido if sem_cat else Decimal("0"))
-    for l in r.linhas:
-        if l.acima_do_budget:
-            alerta(f"{l.rotulo}: pedidos acima do budget", valor=-l.saldo)
-        elif l.fora_do_budget and r.orcamento:
-            alerta(f"{l.rotulo}: compra sem budget nesta categoria", valor=l.comprometido)
-    if nao_fecha:
-        alerta("Soma dos itens diferente do valor do pedido (diferença fica a classificar)", nao_fecha)
-    return r
+    def alerta(tipo, texto, pedidos=(), valor=None, link=""):
+        alertas.append({"tipo": tipo, "texto": texto, "pedidos": ", ".join(p.numero for p in pedidos),
+                        "valor": valor if valor is not None else sum((p.valor for p in pedidos), Decimal("0")),
+                        "link": link})
+
+    # risco financeiro
+    if vigente is None:
+        alerta("informacao", "Contrato sem budget de compras: a comparação fica sem referência.", valor=Decimal("0"),
+               link="budgets")
+    for cn in ind["categorias_acima"]:
+        alerta("risco", f"{cn.valores.rotulo}: compras acima do budget", valor=cn.valores.desvio)
+    for c, valor in ind["nao_previstas"]:
+        alerta("risco", "Compras em categorias sem budget no contrato (não previstas)", valor=valor)
+    if ind["pedidos_atrasados"]:
+        alerta("risco", "Entrega atrasada", ind["pedidos_atrasados"])
+    # qualidade da informação
+    if ind["itens_a_classificar"]:
+        alerta("informacao", f"{ind['itens_a_classificar']} item(ns) a classificar", valor=ind["valor_a_classificar"],
+               link="itens")
+    if ind["pedidos_sem_situacao"]:
+        alerta("informacao", f"{len(ind['pedidos_sem_situacao'])} pedido(s) sem Situação da Aprovação no arquivo "
+                             "do Omie (contam como em aprovação)", valor=sum((p.valor for p in ind["pedidos_sem_situacao"]),
+                                                                          Decimal("0")))
+    if ausentes:
+        alerta("informacao", "Pedidos ausentes no último arquivo do Omie (não foram cancelados: confira se saíram "
+                             "do período exportado ou se foram cancelados no Omie)", ausentes)
+    if ind["divergencias"]:
+        alerta("informacao", "Soma dos itens diferente do valor do pedido (diferença fica a classificar)",
+               ind["divergencias"])
+    return {"ui": ui, "orcamento": vigente, "original": lista[0] if lista else None, "pedidos": pedidos,
+            "alertas": alertas, "projetos": list(contrato.projetos_omie.values_list("nome", flat=True)),
+            "ultimas": ui["ultimas_importacoes"]}

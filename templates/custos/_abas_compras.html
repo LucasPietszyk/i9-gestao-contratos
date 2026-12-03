@@ -1,0 +1,6 @@
+<nav class="abas abas-compras" aria-label="Gestão de Compras">
+  <a href="{% url 'importar_pedidos' %}" class="{% if aba_compras == 'importacoes' %}ativo{% endif %}"{% if aba_compras == 'importacoes' %} aria-current="page"{% endif %}>Importações do Omie</a>
+  <a href="{% url 'budgets_compras' %}" class="{% if aba_compras == 'budgets' %}ativo{% endif %}"{% if aba_compras == 'budgets' %} aria-current="page"{% endif %}>Budgets comerciais</a>
+  <a href="{% url 'itens_compra' %}" class="{% if aba_compras == 'itens' %}ativo{% endif %}"{% if aba_compras == 'itens' %} aria-current="page"{% endif %}>Itens e classificação</a>
+  <a href="{% url 'projetos_omie' %}" class="{% if aba_compras == 'projetos' %}ativo{% endif %}"{% if aba_compras == 'projetos' %} aria-current="page"{% endif %}>Projetos do Omie</a>
+</nav>

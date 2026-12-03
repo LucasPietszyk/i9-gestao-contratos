@@ -32,11 +32,26 @@ class EmpresaFaturadora(Auditado):
         return self.nome
 
 
+class Segmento(Auditado):
+    """Segmento de mercado do cliente (D48): lista editável, usada nos filtros gerenciais."""
+    organizacao = models.ForeignKey(Organizacao, on_delete=models.PROTECT)
+    nome = models.CharField(max_length=80)
+    ativo = models.BooleanField(default=True)
+
+    class Meta:
+        ordering = ["nome"]
+        constraints = [models.UniqueConstraint(fields=["organizacao", "nome"], name="segmento_nome_unico")]
+
+    def __str__(self):
+        return self.nome
+
+
 class Cliente(Auditado):
     organizacao = models.ForeignKey(Organizacao, on_delete=models.PROTECT)
     razao_social = models.CharField("razão social", max_length=200)
     cnpj = models.CharField("CNPJ", max_length=20, blank=True)
     unidade = models.CharField(max_length=120, blank=True)
+    segmento = models.ForeignKey(Segmento, null=True, blank=True, on_delete=models.PROTECT, related_name="clientes")
 
     class Meta:
         ordering = ["razao_social"]
@@ -65,6 +80,8 @@ class Contrato(Auditado):
     codigo = models.CharField("código", max_length=40)
     titulo = models.CharField("título", max_length=200)
     projeto = models.CharField(max_length=200, blank=True)
+    segmento = models.ForeignKey("Segmento", null=True, blank=True, on_delete=models.PROTECT, related_name="contratos",
+                                 help_text="Preencha só se for diferente do segmento do cliente.")
     pedido_compra = models.CharField("pedido de compra", max_length=80, blank=True)
     responsavel = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL,
                                     related_name="contratos_responsavel", verbose_name="responsável")
@@ -94,6 +111,11 @@ class Contrato(Auditado):
 
     def contrato_auditoria(self):
         return self.pk
+
+    @property
+    def segmento_efetivo(self):
+        """Segmento do contrato; vazio = o do cliente (D48)."""
+        return self.segmento or self.cliente.segmento
 
     def revisao_vigente(self):
         return self.revisoes.filter(aprovada=True).order_by("-numero").first()

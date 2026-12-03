@@ -1,0 +1,15 @@
+{% load formatos %}{# Previsto × Comprado por categoria. Larguras vêm do backend (painel.custos_ui → barras). #}
+<div class="barras-pc" role="list" aria-label="Previsto × Comprado por categoria">
+{% for b in ui.barras %}
+  <div class="linha" role="listitem">
+    <div class="rot"><b>{{ b.rotulo }}</b><small>{% include "custos/_situacao.html" with v=b.valores %}</small></div>
+    <div class="trilha">
+      <div class="b base" style="width:{{ b.w_base|stringformat:'.2f' }}%" title="Budget"></div>
+      <div class="pilha"><span class="b medida" style="width:{{ b.w_medida|stringformat:'.2f' }}%"></span>{% if b.nao_previsto %}<span class="b np" style="width:{{ b.w_nao_previsto|stringformat:'.2f' }}%"></span>{% endif %}</div>
+    </div>
+    <div class="n"><small class="mut">budget</small> <span data-money>{% if b.base %}R$ {{ b.base|brl0 }}{% else %}–{% endif %}</span><br>
+      <small class="mut">{% if ui.medida == "comprado" %}comprado{% else %}comprometido{% endif %}</small> <span data-money>R$ {{ b.medida|brl0 }}</span>{% if b.nao_previsto %} <small class="atencao">+ <span data-money>R$ {{ b.nao_previsto|brl0 }}</span> não previsto</small>{% endif %}{% if b.acima %} <b class="neg">acima do budget</b>{% endif %}</div>
+  </div>
+{% empty %}<p class="mut">Sem budget e sem compras no recorte.</p>{% endfor %}
+</div>
+<p class="mut" style="margin:8px 0 0;font-size:12.5px">Barra clara: budget. Barra escura: {% if ui.medida == "comprado" %}comprado aprovado{% else %}comprometido (aprovado + em aprovação){% endif %} previsto. Hachurado: não previsto (categoria sem budget no contrato).</p>

@@ -1,15 +1,15 @@
 from django.contrib import admin
 
-from custos.models import (ImportacaoOmie, ItemPedido, LinhaOrcamento, OrcamentoCompras, PedidoCompra, ProjetoOmie,
-                           SugestaoCategoria)
+from custos.models import (EmpresaCompradora, ImportacaoOmie, ItemPedido, LinhaOrcamento, OrcamentoCompras,
+                           PedidoCompra, ProjetoOmie, SugestaoCategoria)
 
 
 class LinhaInline(admin.TabularInline):
     model = LinhaOrcamento
     extra = 0
     can_delete = False
-    fields = ("codigo", "descricao", "categoria", "valor")
-    readonly_fields = ("codigo", "descricao", "valor")
+    fields = ("codigo", "equipamento", "descricao", "categoria", "grupo", "valor")
+    readonly_fields = ("codigo", "equipamento", "descricao", "valor")
 
 
 @admin.register(OrcamentoCompras)
@@ -65,3 +65,11 @@ class ImportacaoOmieAdmin(admin.ModelAdmin):
 
     def has_delete_permission(self, request, obj=None):
         return False
+
+
+@admin.register(EmpresaCompradora)
+class EmpresaCompradoraAdmin(admin.ModelAdmin):
+    """Lista fechada das empresas compradoras (I9TMG e empresas de faturamento direto)."""
+    list_display = ("nome", "tipo", "ativa", "organizacao")
+    list_filter = ("tipo", "ativa")
+    search_fields = ("nome",)

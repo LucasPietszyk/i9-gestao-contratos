@@ -1,0 +1,26 @@
+{% load formatos campos %}{# Tabela expansível Categoria → Grupo → Material → Pedido. Espera "ui". Valores dos níveis de cima conciliam com os de baixo. #}
+<div class="arvore-custos tabela" role="table" aria-label="Previsto × comprado por categoria, grupo e material">
+  <div class="lin cab" role="row"><span>Categoria › grupo › material</span><span class="n">Budget vigente</span><span class="n">Comprado aprovado</span><span class="n">Em aprovação</span><span class="n">Comprometido</span><span class="n">Não previsto {% ajuda "nao_previsto" %}</span><span class="n">Saldo c/ pendências</span><span class="n">% comprometido</span><span>Situação</span></div>
+  {% for cn in ui.categorias %}
+  <details class="nivel-1">
+    <summary class="lin" role="row"><span class="nome">{{ cn.valores.rotulo }}{% if cn.valores.orcado and not cn.grupo_comparavel %} <small class="mut">· budget não detalhado por grupo {% ajuda "budget_por_grupo" %}</small>{% endif %}</span>
+      {% include "custos/_valores.html" with v=cn.valores %}</summary>
+    {% for gnome, g in cn.grupos.items %}
+    <details class="nivel-2">
+      <summary class="lin" role="row"><span class="nome">{{ gnome }} <small class="mut">({{ g.materiais|length }})</small></span>{% include "custos/_valores.html" with v=g.valores %}</summary>
+      {% for m in g.materiais.values %}
+      <details class="nivel-3">
+        <summary class="lin" role="row"><span class="nome desc-completa">{{ m.descricao }}{% if m.codigo %} <small class="mut">{{ m.codigo }}</small>{% endif %}{% if m.quantidade %} <small class="mut">· {{ m.quantidade|num }} {{ m.unidade }}</small>{% endif %}</span>{% include "custos/_valores.html" with v=m.valores %}</summary>
+        <div class="pedidos"><table class="compacta"><thead><tr><th>Pedido</th><th>Contrato</th><th>Fornecedor</th><th class="n">Valor (R$)</th><th>Aprovação</th><th>Previsto no budget?</th></tr></thead><tbody>
+          {% for x in m.pedidos %}<tr><td>{{ x.pedido.numero }}</td><td><a href="{% url 'contrato' x.contrato.pk %}?aba=custos">{{ x.contrato.codigo }}</a></td><td>{{ x.pedido.fornecedor }}</td><td class="n" data-money>{{ x.valor|brl }}</td>
+            <td>{% if x.aprovado %}<span class="selo st-aprovado">aprovado</span>{% else %}<span class="selo st-enviado">{{ x.pedido.situacao_aprovacao|default:"não informada" }}</span>{% endif %}</td>
+            <td>{% if x.classe == "previsto" %}sim{% elif x.classe == "nao_previsto" %}<span class="atencao">não previsto</span>{% else %}<span class="mut">contrato sem budget</span>{% endif %}</td></tr>{% endfor %}
+        </tbody></table></div>
+      </details>
+      {% endfor %}
+    </details>
+    {% endfor %}
+  </details>
+  {% empty %}<p class="vazio">Sem budget e sem compras no recorte.</p>{% endfor %}
+  {% if ui.categorias %}<div class="lin cab" role="row" style="background:var(--soft);font-weight:700"><span class="nome">Total</span>{% include "custos/_valores.html" with v=ui.total %}</div>{% endif %}
+</div>

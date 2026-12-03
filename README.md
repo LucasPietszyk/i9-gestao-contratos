@@ -8,7 +8,7 @@ Esta entrega cobre a **Etapa 1 (fundação)** e a **Etapa 2 (BM)** do plano.
 | 1 · Fundação | Login, perfis, permissões no servidor, auditoria, cadastro de contrato e condição de pagamento, importação da EAP com prévia e conciliação | Entregue |
 | 2 · BM | BM no app: grade de avanço, saldo, fluxo de aprovação, glosa, devolução, estorno, exportação Excel e impressão/PDF | Entregue (modelo padrão I9TMG; modelo Josapar aguarda o arquivo) |
 | 3 · Faturamento e recebimentos | NF, alocação BM → NF, títulos, previsão de caixa | Próxima |
-| 4 · Custos e margem | 4a: budget de compras × pedidos do Omie (importação diária, classificação automática). 4b: custo realizado, mão de obra, EAC e margem | 4a em teste; 4b próxima |
+| 4 · Custos e margem | 4a: budget de compras × pedidos do Omie (importação diária, classificação automática). Fase 1: Gestão de Compras (operação) separada da Gestão de Custos (painel consolidado só de consulta, filtros por contrato, cliente, segmento e categoria; JSON e Excel). 4b: custo realizado, mão de obra, EAC e margem | Fase 1 em teste; 4b próxima |
 
 ## Testar no seu computador (jeito rápido)
 

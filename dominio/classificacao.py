@@ -119,3 +119,17 @@ def por_regra(descricao: str, projeto: str = "") -> tuple[str | None, str] | Non
         if any(p.search(texto) for p in padroes):
             return (categoria_de_contexto(projeto) if categoria == CONTEXTO else categoria), grupo
     return None
+
+
+def grupo_do_budget(descricao: str, categoria: str) -> str:
+    """Grupo de uma linha do budget pelas mesmas regras das compras, só quando a regra é da mesma categoria
+    da linha (ex.: "MOTOR 20 CV" em Componentes → Motores e redutores; o aço de um "ELEVADOR DE CANECA
+    CORREIA" não vira "Correias"). Vazio = budget não detalhado por grupo."""
+    texto = normalizar(descricao)
+    if not texto:
+        return ""
+    for grupo, cat, padroes in _COMPILADAS:
+        if any(p.search(texto) for p in padroes):
+            mesma = cat == categoria or (cat == CONTEXTO and categoria in (FABRICACAO, MONTAGEM_DESPESAS))
+            return grupo if mesma else ""
+    return ""

@@ -65,16 +65,20 @@ Contrato 1─* PedidoCompra 1─* ItemPedido             (pedidos do Omie; item 
 Contrato 0─* ProjetoOmie                             (projeto do Omie → contrato; sem contrato = não importar)
 Organizacao 1─* SugestaoCategoria                    (correções manuais por produto/fornecedor)
 Organizacao 1─* ImportacaoOmie                       (registro de cada importação: última atualização)
+Organizacao 1─* EmpresaCompradora                    (lista fechada: I9TMG e empresas de faturamento direto)
+Organizacao 1─* Segmento; Cliente 0─1 Segmento; Contrato 0─1 Segmento (o do contrato prevalece)
 ```
 
 | Tabela | Campos | Observação |
 |---|---|---|
 | ProjetoOmie | nome, contrato (vazio = não importar), atualizado em/por | único por organização + nome |
-| ImportacaoOmie | empresa, quando, usuário, arquivo, formato, contagens, números dos pedidos no arquivo | só inserção; os números mostram o pedido que sumiu do último arquivo |
+| ImportacaoOmie | empresa, quando, usuário, arquivo, formato, contagens (pedidos, novos, atualizados, sem mudança, ignorados, sem projeto, projetos novos, projetos sem contrato, itens classificados, itens a classificar, divergências), números dos pedidos no arquivo, detalhes (JSON: projetos novos e sem contrato, divergências, avisos) | só inserção; os números mostram o pedido que sumiu do último arquivo |
+| EmpresaCompradora | nome padronizado, tipo (própria / faturamento direto), ativa | único por organização + nome; pedido sem empresa cadastrada não importa (D67) |
+| Segmento | nome, ativo | único por organização + nome; `Contrato.segmento_efetivo` = do contrato, senão do cliente (D66) |
 | OrcamentoCompras | número, arquivo, total_linhas, total_resumo, justificativa, vigente | baseline = soma das linhas (D52) |
-| LinhaOrcamento | seção, grupo, código, descrição, un, quantidade, peso_kg, categoria, valor | criadas em lote, sem auditoria por linha |
+| LinhaOrcamento | seção, equipamento (título do item na planilha), código, descrição, un, quantidade, peso_kg, categoria, grupo (de material, pelas regras dos itens), valor | criadas em lote (auditadas linha a linha pelo `Auditado`) |
 | PedidoCompra | empresa, número, fornecedor (nome, razão, CNPJ), valor, situação, situação da aprovação, etapa, previsão de entrega, categoria do Omie, projeto do Omie, comprador, inclusão, aprovação | chave: organização + empresa + número |
-| ItemPedido | sintético, código do produto, descrição, un, quantidade, quantidade recebida, valor unitário, valor, categoria, grupo, origem da classificação, classificado por/em | categoria vazia = a classificar; origem: manual, aprendida, regra, pedido, fornecedor |
+| ItemPedido | sintético, item do Omie, código do produto, descrição, un, quantidade, quantidade recebida, valor unitário, valor, categoria, grupo, origem da classificação, classificado por/em | categoria vazia = a classificar; origem: manual, aprendida, regra, pedido, fornecedor |
 | SugestaoCategoria | tipo (produto/fornecedor), chave, categoria, grupo | correção manual reaproveitada; editável no admin |
 
 Categorias: aço, usinagem, componentes, pintura, elétrica e automação, fabricação, engenharia, montagem – mão de obra,
@@ -89,3 +93,9 @@ em aprovação       = Σ partes dos demais pedidos (cancelado/reprovado não co
 saldo a comprar    = budget − comprado − em aprovação   (negativo = acima do budget)
 % comprometido     = (comprado + em aprovação) ÷ budget
 ```
+
+Consolidação (Fase 1, `Consolidado` e `classe_da_compra`, D68/D69): cada compra é classificada por contrato ×
+categoria antes de somar contratos — **prevista**, **não prevista** (contrato tem budget, mas não nessa categoria)
+ou **sem budget** (contrato sem budget). Saldos e percentuais usam só as previstas. Grupo só é comparável quando
+todo o budget da categoria no recorte tem grupo. Faixas do % comprometido em `FAIXAS_CONSUMO` (D64). Fonte única
+para telas, JSON e Excel: `custos.painel.custos_ui` (`docs/CONTRATO_DADOS_COMPRAS_CUSTOS.md`).

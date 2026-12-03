@@ -1,0 +1,23 @@
+{% extends "base.html" %}{% load formatos campos %}
+{% block titulo %}Gestão de Compras · Budgets comerciais{% endblock %}
+{% block migalha %}<a href="{% url 'importar_pedidos' %}" class="mut">Gestão de Compras</a> › <b>Budgets comerciais</b>{% endblock %}
+{% block conteudo %}
+<div class="dashboard-intro"><div><div class="eyebrow">Gestão de Compras</div><h1>Budgets comerciais</h1><p>Carteira dos budgets de compras por contrato. O Comercial importa a planilha do orçamentista; Suprimentos acompanha.</p></div></div>
+{% include "custos/_abas_compras.html" %}
+<div class="tabela"><table>
+  <thead><tr><th>Contrato</th><th>Cliente · segmento</th><th class="n">Budget original {% ajuda "budget_original" %}</th><th class="n">Budget vigente {% ajuda "budget_vigente" %}</th><th>Revisão</th><th>Responsável</th><th>Situação</th><th>Pendências</th><th class="n">Comprometido (R$) {% ajuda "comprometido_compras" %}</th><th></th></tr></thead>
+  <tbody>{% for l in linhas %}<tr>
+    <td style="white-space:nowrap"><a href="{% url 'contrato' l.c.pk %}?aba=custos"><b>{{ l.c.codigo }}</b></a><br><small class="mut">{{ l.c.titulo|truncatechars:32 }}</small></td>
+    <td>{{ l.c.cliente.razao_social|truncatechars:30 }}<br><small class="mut">{{ l.segmento|default:"sem segmento" }}</small></td>
+    <td class="n" data-money>{% if l.original %}{{ l.original.total_linhas|brl }}{% else %}–{% endif %}</td>
+    <td class="n" data-money>{% if l.vigente %}{{ l.vigente.total_linhas|brl }}{% if l.variacao %}<br><small class="mut">variação {{ l.variacao|brl }}</small>{% endif %}{% else %}–{% endif %}</td>
+    <td style="white-space:nowrap">{% if l.vigente %}rev. {{ l.vigente.numero }}<br><small class="mut">{{ l.vigente.criado_em|date:"d/m/Y" }}</small>{% else %}–{% endif %}</td>
+    <td>{{ l.c.responsavel|pessoa }}</td>
+    <td><span class="selo {% if l.situacao.0 == 'sem_budget' %}st-enviado{% elif l.situacao.0 == 'revisado' %}st-revisao{% else %}st-vigente{% endif %}">{{ l.situacao.1 }}</span></td>
+    <td>{% for p in l.pendencias %}<small class="atencao">{{ p }}</small>{% if not forloop.last %}<br>{% endif %}{% empty %}<small class="mut">–</small>{% endfor %}</td>
+    <td class="n" data-money>{{ l.compras|brl0 }}</td>
+    <td>{% if pode_importar %}<a class="btn mini" href="{% url 'importar_budget' l.c.pk %}">{% if l.vigente %}Revisar{% else %}Importar{% endif %}</a>{% endif %}</td></tr>
+  {% empty %}<tr><td colspan="10" class="vazio">Nenhum contrato.</td></tr>{% endfor %}</tbody>
+</table></div>
+<p class="mut">Nenhuma revisão apaga o budget original. A aprovação das revisões pela Diretoria entra na Fase 2.</p>
+{% endblock %}

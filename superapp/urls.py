@@ -16,4 +16,5 @@ urlpatterns = [
     path("bms/", include("medicoes.urls")),
     path("faturamento/", include("faturamento.urls")),
     path("compras/", include("custos.urls")),
+    path("custos/", include("custos.urls_custos")),
 ]

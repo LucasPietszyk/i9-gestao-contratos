@@ -1,8 +1,9 @@
 {% extends "base.html" %}{% load formatos %}
 {% block titulo %}Budget de compras · {{ c.codigo }}{% endblock %}
-{% block migalha %}<a href="{% url 'contrato' c.pk %}?aba=custos" class="mut">{{ c.codigo }}</a> › <b>Importar budget de compras</b>{% endblock %}
+{% block migalha %}<a href="{% url 'budgets_compras' %}" class="mut">Budgets comerciais</a> › <b>{{ c.codigo }} · importar budget de compras</b>{% endblock %}
 {% block conteudo %}
-<div class="cab"><div><h1>Importar budget de compras</h1><p>Passo 1 de 2 · envie a planilha · no passo 2 você confere a prévia e ajusta categorias antes de gravar.</p></div></div>
+{% include "custos/_abas_compras.html" %}
+<div class="cab"><div><h1>Importar budget de compras · {{ c.codigo }}</h1><p>Passo 1 de 2 · envie a planilha · no passo 2 você confere a prévia e ajusta categorias antes de gravar.</p></div></div>
 {% if vigente %}<div class="msg info">Já existe o budget rev. {{ vigente.numero }} (R$ {{ vigente.total_linhas|brl }}). A nova importação vira a revisão {{ vigente.numero|add:1 }} e exige o motivo.</div>{% endif %}
 <div class="grade2">
   <form class="painel" method="post" enctype="multipart/form-data">{% csrf_token %}

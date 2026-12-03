@@ -1,0 +1,6 @@
+{% load campos formatos %}{# Situação da base do Omie por empresa compradora. Espera "ultimas" = painel.ultimas_importacoes(...) #}
+{% if not ultimas %}
+  <div class="msg warning">Pedidos do Omie ainda não importados.{% if pode.gerir_compras %} <a href="{% url 'importar_pedidos' %}">Importar agora</a>.{% endif %}</div>
+{% else %}{% for u in ultimas %}
+  <div class="msg {% if u.dias == 0 %}success{% else %}error{% endif %}">{% if u.dias == 0 %}Base do Omie <b>{{ u.imp.empresa }}</b> atualizada <b>hoje às {{ u.imp.quando|date:"H:i" }}</b>{% else %}<b>Base do Omie {{ u.imp.empresa }} desatualizada:</b> última importação em {{ u.imp.quando|date:"d/m/Y \à\s H:i" }} (há {{ u.dias }} dia{{ u.dias|pluralize }}){% endif %} por {{ u.imp.usuario|pessoa }} · {{ u.imp.arquivo }}{% ajuda "base_atualizada" %}{% if u.dias and pode.gerir_compras %} · <a href="{% url 'importar_pedidos' %}">Importar o relatório de hoje</a>{% endif %}</div>
+{% endfor %}{% endif %}

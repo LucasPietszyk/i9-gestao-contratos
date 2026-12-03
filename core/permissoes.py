@@ -22,10 +22,11 @@ ACOES = {
     "ver_margem": {P.DIRETORIA, P.GESTOR},
     "administrar": {P.DIRETORIA},
     "ver_previsao": {P.DIRETORIA, P.GESTOR, P.COMERCIAL, P.FINANCEIRO},
-    # Etapa 4a: budget de compras × pedidos. Mostra só compras (sem receita, custo total ou margem),
-    # por isso inclui Suprimentos; margem continua restrita a ver_margem (D51).
-    "ver_compras": {P.DIRETORIA, P.GESTOR, P.SUPRIMENTOS},
-    "gerir_compras": {P.DIRETORIA, P.GESTOR, P.SUPRIMENTOS},
+    # Compras × budget (D51, D61): só compras, sem receita, custo total ou margem (essas continuam em ver_margem).
+    # Controladoria = perfil Financeiro (decisão do Lucas, 03/12/2026).
+    "ver_compras": {P.DIRETORIA, P.GESTOR, P.SUPRIMENTOS, P.COMERCIAL, P.FINANCEIRO},
+    "gerir_compras": {P.DIRETORIA, P.GESTOR, P.SUPRIMENTOS},  # importar o Omie, classificar, ligar projetos
+    "importar_budget": {P.DIRETORIA, P.GESTOR, P.COMERCIAL},  # Suprimentos acompanha, não importa o budget
     "lancar_faturamento": {P.DIRETORIA, P.GESTOR, P.FINANCEIRO},
     "registrar_recebimento": {P.DIRETORIA, P.FINANCEIRO},
     "congelar_baseline": {P.DIRETORIA},  # D42: baseline do contrato (pode ser refeita, com motivo)

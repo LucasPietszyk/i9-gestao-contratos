@@ -373,12 +373,65 @@ def partes_do_pedido(valor_pedido, itens: Iterable[tuple]) -> list[tuple]:
     return partes
 
 
+# Faixas de acompanhamento do consumo do budget (item 14 da especificação): referência inicial, não bloqueio.
+FAIXAS_CONSUMO = ((Decimal("80"), "normal", "Normal"), (Decimal("95"), "atencao", "Atenção"),
+                  (Decimal("100"), "avaliar", "Avaliar o restante"))
+
+
+def faixa_consumo(pct) -> tuple[str, str]:
+    """(código, rótulo) da faixa do % comprometido. Sem budget = sem referência (não é desempenho zero)."""
+    if pct is None:
+        return "sem_referencia", "Sem budget de referência"
+    for limite, codigo, rotulo in FAIXAS_CONSUMO:
+        if (pct < limite) if codigo != "avaliar" else (pct <= limite):
+            return codigo, rotulo
+    return "desvio", "Acima do budget"
+
+
 @dataclass
 class LinhaCompras:
+    """Budget × compras de um recorte (categoria, grupo, contrato…). Sem budget vigente, saldos e percentuais
+    ficam None: ausência de referência, nunca zero de desempenho nem "economia"."""
     categoria: str | None  # None = a classificar
-    orcado: Decimal = ZERO
+    orcado: Decimal = ZERO  # budget vigente
     comprado: Decimal = ZERO  # pedidos aprovados
     em_aprovacao: Decimal = ZERO
+    orcado_original: Decimal = ZERO  # 1ª revisão do budget
+
+    @property
+    def tem_referencia(self) -> bool:
+        return self.orcado > 0
+
+    @property
+    def variacao_budget(self) -> Decimal:
+        return self.orcado - self.orcado_original
+
+    @property
+    def saldo_apos_aprovados(self) -> Decimal | None:
+        return self.orcado - self.comprado if self.tem_referencia else None
+
+    @property
+    def saldo_com_pendencias(self) -> Decimal | None:
+        return self.orcado - self.comprometido if self.tem_referencia else None
+
+    @property
+    def pct_comprado(self) -> Decimal | None:
+        return percentual(self.comprado, self.orcado)
+
+    @property
+    def pct_comprometido(self) -> Decimal | None:
+        return percentual(self.comprometido, self.orcado)
+
+    @property
+    def desvio(self) -> Decimal | None:
+        """Quanto o comprometido passou do budget (só o excesso; nunca negativo)."""
+        if not self.tem_referencia:
+            return None
+        return max(self.comprometido - self.orcado, ZERO)
+
+    @property
+    def faixa(self) -> tuple[str, str]:
+        return faixa_consumo(self.pct_comprometido)
 
     @property
     def comprometido(self) -> Decimal:
@@ -405,14 +458,19 @@ class LinhaCompras:
         return self.categoria is not None and not self.orcado and bool(self.comprometido)
 
 
-def resumo_compras(orcado: dict, partes: Iterable[tuple]) -> tuple[list[LinhaCompras], LinhaCompras]:
-    """Budget × pedidos por categoria.
+def resumo_compras(orcado: dict, partes: Iterable[tuple], orcado_original: dict | None = None
+                   ) -> tuple[list[LinhaCompras], LinhaCompras]:
+    """Budget × pedidos por categoria (ou qualquer outro recorte).
 
-    orcado: {categoria: valor} na ordem em que deve aparecer.
-    partes: (categoria ou None, valor, aprovado) de cada pedido que conta (já sem cancelados).
-    Devolve (linhas, total). "A classificar" vem por último.
+    orcado: {chave: budget vigente} na ordem em que deve aparecer; orcado_original: {chave: 1ª revisão}.
+    partes: (chave ou None, valor, aprovado) de cada pedido que conta (já sem cancelados).
+    Devolve (linhas, total). "A classificar" (None) vem por último.
     """
-    linhas = {cat: LinhaCompras(cat, orcado=dinheiro(v)) for cat, v in orcado.items()}
+    orcado_original = orcado_original or {}
+    linhas = {cat: LinhaCompras(cat, orcado=dinheiro(v), orcado_original=dinheiro(orcado_original.get(cat, 0)))
+              for cat, v in orcado.items()}
+    for cat, v in orcado_original.items():
+        linhas.setdefault(cat, LinhaCompras(cat, orcado_original=dinheiro(v)))
     for cat, valor, aprovado in partes:
         linha = linhas.setdefault(cat, LinhaCompras(cat))
         if aprovado:
@@ -422,5 +480,121 @@ def resumo_compras(orcado: dict, partes: Iterable[tuple]) -> tuple[list[LinhaCom
     ordem = [l for c, l in linhas.items() if c is not None] + ([linhas[None]] if None in linhas else [])
     total = LinhaCompras("total", orcado=sum((l.orcado for l in ordem), ZERO),
                          comprado=sum((l.comprado for l in ordem), ZERO),
-                         em_aprovacao=sum((l.em_aprovacao for l in ordem), ZERO))
+                         em_aprovacao=sum((l.em_aprovacao for l in ordem), ZERO),
+                         orcado_original=sum((l.orcado_original for l in ordem), ZERO))
     return ordem, total
+
+
+# --------------------------------------------------------------------------- consolidado de compras (Fase 1)
+
+PREVISTO, NAO_PREVISTO, SEM_BUDGET = "previsto", "nao_previsto", "sem_budget"
+
+
+def classe_da_compra(orcado_da_categoria, contrato_tem_budget: bool) -> str:
+    """Classifica a compra no nível contrato × categoria, antes de somar contratos.
+
+    previsto: o contrato tem budget nesta categoria; nao_previsto: tem budget, mas não nesta categoria;
+    sem_budget: o contrato não tem budget vigente. Assim, a compra de um contrato não consome o budget de outro.
+    """
+    if d(orcado_da_categoria) > 0:
+        return PREVISTO
+    return NAO_PREVISTO if contrato_tem_budget else SEM_BUDGET
+
+
+@dataclass
+class Consolidado:
+    """Budget × compras somando contratos sem misturar o que não é comparável.
+
+    Saldo, percentual e desvio usam só as compras previstas. comparavel=False (ex.: grupo sem budget detalhado,
+    empresa compradora) = sem referência: os valores comprados aparecem, a comparação não.
+    """
+    chave: object = None
+    rotulo: str = ""
+    orcado: Decimal = ZERO
+    orcado_original: Decimal = ZERO
+    comprado_previsto: Decimal = ZERO
+    em_aprovacao_previsto: Decimal = ZERO
+    comprado_nao_previsto: Decimal = ZERO
+    em_aprovacao_nao_previsto: Decimal = ZERO
+    comprado_sem_budget: Decimal = ZERO
+    em_aprovacao_sem_budget: Decimal = ZERO
+    comparavel: bool = True
+
+    def somar(self, classe: str, comprado=ZERO, em_aprovacao=ZERO, orcado=ZERO, orcado_original=ZERO):
+        self.orcado += dinheiro(orcado)
+        self.orcado_original += dinheiro(orcado_original)
+        sufixo = {PREVISTO: "previsto", NAO_PREVISTO: "nao_previsto", SEM_BUDGET: "sem_budget"}[classe]
+        setattr(self, f"comprado_{sufixo}", getattr(self, f"comprado_{sufixo}") + dinheiro(comprado))
+        setattr(self, f"em_aprovacao_{sufixo}", getattr(self, f"em_aprovacao_{sufixo}") + dinheiro(em_aprovacao))
+        return self
+
+    def incorporar(self, outro: "Consolidado"):
+        for campo in ("orcado", "orcado_original", "comprado_previsto", "em_aprovacao_previsto",
+                      "comprado_nao_previsto", "em_aprovacao_nao_previsto", "comprado_sem_budget",
+                      "em_aprovacao_sem_budget"):
+            setattr(self, campo, getattr(self, campo) + getattr(outro, campo))
+        return self
+
+    @property
+    def comprado(self) -> Decimal:
+        return self.comprado_previsto + self.comprado_nao_previsto + self.comprado_sem_budget
+
+    @property
+    def em_aprovacao(self) -> Decimal:
+        return self.em_aprovacao_previsto + self.em_aprovacao_nao_previsto + self.em_aprovacao_sem_budget
+
+    @property
+    def comprometido(self) -> Decimal:
+        return self.comprado + self.em_aprovacao
+
+    @property
+    def comprometido_previsto(self) -> Decimal:
+        return self.comprado_previsto + self.em_aprovacao_previsto
+
+    @property
+    def nao_previsto(self) -> Decimal:
+        return self.comprado_nao_previsto + self.em_aprovacao_nao_previsto
+
+    @property
+    def sem_budget(self) -> Decimal:
+        return self.comprado_sem_budget + self.em_aprovacao_sem_budget
+
+    @property
+    def tem_referencia(self) -> bool:
+        return self.comparavel and self.orcado > 0
+
+    @property
+    def variacao_budget(self) -> Decimal | None:
+        return self.orcado - self.orcado_original if self.comparavel else None
+
+    @property
+    def saldo_apos_aprovados(self) -> Decimal | None:
+        return self.orcado - self.comprado_previsto if self.tem_referencia else None
+
+    @property
+    def saldo_com_pendencias(self) -> Decimal | None:
+        return self.orcado - self.comprometido_previsto if self.tem_referencia else None
+
+    @property
+    def pct_comprado(self) -> Decimal | None:
+        return percentual(self.comprado_previsto, self.orcado) if self.tem_referencia else None
+
+    @property
+    def pct_comprometido(self) -> Decimal | None:
+        return percentual(self.comprometido_previsto, self.orcado) if self.tem_referencia else None
+
+    @property
+    def desvio(self) -> Decimal | None:
+        if not self.tem_referencia:
+            return None
+        return max(self.comprometido_previsto - self.orcado, ZERO)
+
+    @property
+    def acima_do_budget(self) -> bool:
+        return self.tem_referencia and self.comprometido_previsto > self.orcado
+
+    @property
+    def faixa(self) -> tuple[str, str]:
+        if not self.comparavel:
+            return "nao_comparavel", "Budget não detalhado neste nível"
+        return faixa_consumo(self.pct_comprometido)

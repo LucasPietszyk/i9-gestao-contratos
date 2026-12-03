@@ -242,3 +242,76 @@ class ClassificacaoAutomaticaTests(TestCase):
         from dominio.classificacao import por_regra
         self.assertEqual(por_regra("LUVA VAQUETA", "AB123_Montagem_Obra"), ("montagem_despesas", "EPI e uniformes"))
         self.assertEqual(por_regra("LUVA VAQUETA", "AB123_Fabricacao"), ("fabricacao", "EPI e uniformes"))
+
+
+class IndicadoresComprasTests(TestCase):
+    """Item 9 da especificação de compras e custos."""
+
+    def test_indicadores_e_faixas(self):
+        linhas, total = c.resumo_compras(
+            {"aco": D("100000"), "usinagem": D("80000"), "componentes": D("250000"), "pintura": D("70000")},
+            [("aco", D("98000"), True), ("usinagem", D("85000"), True), ("componentes", D("210000"), True),
+             ("componentes", D("50000"), False), ("pintura", D("55000"), True), ("pintura", D("5000"), False)],
+            {"aco": D("90000"), "usinagem": D("80000"), "componentes": D("250000"), "pintura": D("70000")})
+        por = {l.categoria: l for l in linhas}
+        self.assertEqual(por["aco"].saldo_com_pendencias, D("2000.00"))
+        self.assertEqual(por["aco"].pct_comprometido, D("98.00"))
+        self.assertEqual(por["aco"].variacao_budget, D("10000.00"))
+        self.assertEqual(por["aco"].faixa[0], "avaliar")
+        self.assertEqual(por["usinagem"].pct_comprometido, D("106.25"))
+        self.assertEqual(por["usinagem"].desvio, D("5000.00"))
+        self.assertEqual(por["usinagem"].faixa[0], "desvio")
+        self.assertEqual(por["componentes"].saldo_apos_aprovados, D("40000.00"))
+        self.assertEqual(por["componentes"].saldo_com_pendencias, D("-10000.00"))
+        self.assertEqual(por["componentes"].pct_comprado, D("84.00"))
+        self.assertEqual(por["pintura"].pct_comprometido, D("85.71"))
+        self.assertEqual(por["pintura"].faixa[0], "atencao")
+        self.assertEqual(total.orcado_original, D("490000.00"))
+        self.assertEqual(total.comprometido, D("503000.00"))
+
+    def test_sem_budget_e_ausencia_de_referencia(self):
+        linhas, total = c.resumo_compras({}, [("frete", D("500"), True)])
+        self.assertFalse(total.tem_referencia)
+        self.assertIsNone(total.saldo_com_pendencias)
+        self.assertIsNone(total.pct_comprometido)
+        self.assertIsNone(total.desvio)
+        self.assertEqual(total.faixa[0], "sem_referencia")
+        self.assertEqual(c.faixa_consumo(D("79.99"))[0], "normal")
+        self.assertEqual(c.faixa_consumo(D("80"))[0], "atencao")
+        self.assertEqual(c.faixa_consumo(D("100"))[0], "avaliar")
+        self.assertEqual(c.faixa_consumo(D("100.01"))[0], "desvio")
+
+    def test_grupo_do_budget_so_na_mesma_categoria(self):
+        from dominio.classificacao import grupo_do_budget
+        self.assertEqual(grupo_do_budget("MOTOR 20 CV, 1:30", "componentes"), "Motores e redutores")
+        self.assertEqual(grupo_do_budget("ELEVADOR DE CANECA CORREIA (EL-01)", "aco"), "")
+        self.assertEqual(grupo_do_budget("Desp. com hospedagem", "montagem_despesas"), "Hospedagem e alojamento")
+        self.assertEqual(grupo_do_budget("EPI´S / uniforme", "montagem_despesas"), "EPI e uniformes")
+        self.assertEqual(grupo_do_budget("PLACA IDENTIFICAÇÃO", "componentes"), "")
+
+
+class ConsolidadoComprasTests(TestCase):
+    """Somar contratos sem que a compra de um consuma o budget de outro (Fase 1)."""
+
+    def test_frete_de_contrato_sem_budget_de_frete_nao_consome_budget_alheio(self):
+        frete = c.Consolidado("frete")
+        frete.somar(c.classe_da_compra(D("1000"), True), comprado=D("600"), orcado=D("1000"))   # contrato A
+        frete.somar(c.classe_da_compra(D("0"), True), comprado=D("500"))                        # B tem budget, não de frete
+        frete.somar(c.classe_da_compra(D("0"), False), em_aprovacao=D("200"))                   # C sem budget
+        self.assertEqual(frete.comprado, D("1100.00"))
+        self.assertEqual(frete.comprometido, D("1300.00"))
+        self.assertEqual(frete.nao_previsto, D("500.00"))
+        self.assertEqual(frete.sem_budget, D("200.00"))
+        self.assertEqual(frete.saldo_com_pendencias, D("400.00"))  # só o previsto de A
+        self.assertEqual(frete.pct_comprometido, D("60.00"))
+        self.assertFalse(frete.acima_do_budget)
+
+    def test_nao_comparavel_e_soma(self):
+        g = c.Consolidado("Chapas", comparavel=False).somar(c.PREVISTO, comprado=D("50"), orcado=D("0"))
+        self.assertFalse(g.tem_referencia)
+        self.assertIsNone(g.saldo_com_pendencias)
+        self.assertEqual(g.faixa[0], "nao_comparavel")
+        total = c.Consolidado("total").incorporar(g).incorporar(
+            c.Consolidado("x").somar(c.PREVISTO, comprado=D("10"), em_aprovacao=D("5"), orcado=D("20")))
+        self.assertEqual(total.comprometido, D("65.00"))
+        self.assertEqual(c.classe_da_compra(0, False), c.SEM_BUDGET)
