@@ -54,7 +54,7 @@
 <h2 style="margin-top:22px">Por {{ perspectivas|get:ui.perspectiva|lower }}</h2>
 {% if ui.perspectiva == "empresa" %}<p class="mut" style="margin-top:-6px">O budget não se divide por empresa compradora: aqui aparecem só as compras.</p>{% endif %}
 <div class="arvore-custos tabela custos-perspectivas">
-  <div class="lin cab"><span>{{ perspectivas|get:ui.perspectiva }}</span><span class="n">Budget vigente</span><span class="n">Comprado aprovado</span><span class="n">Em aprovação</span><span class="n">Comprometido</span><span class="n">Não previsto</span><span class="n">Saldo c/ pendências</span><span class="n">% comprometido</span><span>Situação</span></div>
+  <div class="lin cab"><span>{{ perspectivas|get:ui.perspectiva }}</span><span class="n">Budget vigente</span><span class="n">Comprado aprovado</span><span class="n">Em aprovação</span><span class="n">Comprometido</span><span class="n">Fora da comparação</span><span class="n">Saldo c/ pendências</span><span class="n">% comprometido</span><span>Situação</span></div>
   {% for v in ui.perspectivas %}<div class="lin custos-perspectiva-linha"><span class="nome">{{ v.rotulo }}</span>{% include "custos/_valores.html" %}</div>
   {% empty %}<p class="vazio">Sem dados no recorte.</p>{% endfor %}
 </div>
