@@ -120,30 +120,60 @@
   document.addEventListener("htmx:afterSwap", function (e) { iniciar(e.target); });
 })();
 
-/* Ícone de ajuda (ⓘ): abre ao passar o mouse, ao focar pelo teclado e ao clicar/tocar (Safari e celular);
- * Esc ou clique fora fecha. Só exibe texto: nenhum cálculo. */
+/* Ajuda contextual: posicionamento de interface, sem alterar os textos do glossário. */
 (function () {
   "use strict";
-  function fecharTodos(exceto) {
-    document.querySelectorAll(".ajuda.aberta").forEach(function (a) {
-      if (a !== exceto) { a.classList.remove("aberta"); var b = a.querySelector(".ajuda-icone"); if (b) b.setAttribute("aria-expanded", "false"); }
-    });
+  var atual=null;
+  function fechar(caixa) {
+    if(!caixa)return;
+    caixa.classList.remove("aberta");
+    var b=caixa.querySelector(".ajuda-icone"),t=caixa.querySelector(".ajuda-texto");
+    if(b)b.setAttribute("aria-expanded","false");
+    if(t){t.style.removeProperty("left");t.style.removeProperty("top");}
+    if(atual===caixa)atual=null;
   }
-  document.addEventListener("click", function (ev) {
-    var botao = ev.target.closest && ev.target.closest(".ajuda-icone");
-    if (botao) {
-      ev.preventDefault(); ev.stopPropagation();
-      var caixa = botao.parentElement, abrir = !caixa.classList.contains("aberta");
-      fecharTodos(caixa);
-      caixa.classList.toggle("aberta", abrir);
-      botao.setAttribute("aria-expanded", abrir ? "true" : "false");
-      return;
-    }
-    if (!(ev.target.closest && ev.target.closest(".ajuda-texto"))) fecharTodos(null);
+  function posicionar(caixa) {
+    var b=caixa.querySelector(".ajuda-icone"),t=caixa.querySelector(".ajuda-texto");
+    if(!b||!t)return;
+    var r=b.getBoundingClientRect(),w=t.getBoundingClientRect().width,h=t.getBoundingClientRect().height;
+    var vw=document.documentElement.clientWidth,vh=document.documentElement.clientHeight;
+    var x=Math.max(12,Math.min(r.left+(r.width-w)/2,vw-w-12));
+    var y=r.bottom+8;
+    if(y+h>vh-12&&r.top-h-8>=12)y=r.top-h-8;
+    y=Math.max(12,Math.min(y,vh-h-12));
+    t.style.left=x+"px";t.style.top=y+"px";
+  }
+  function abrir(caixa) {
+    if(atual&&atual!==caixa)fechar(atual);
+    atual=caixa;caixa.classList.add("aberta");
+    var b=caixa.querySelector(".ajuda-icone");if(b)b.setAttribute("aria-expanded","true");
+    posicionar(caixa);
+  }
+  function alvo(e){return e.target.closest&&e.target.closest(".ajuda");}
+  document.addEventListener("pointerover",function(e){
+    var a=alvo(e);if(e.pointerType==="mouse"&&a&&!a.contains(e.relatedTarget)&&!a.classList.contains("ajuda-suprimida"))abrir(a);
   });
-  document.addEventListener("keydown", function (ev) { if (ev.key === "Escape") fecharTodos(null); });
+  document.addEventListener("pointerout",function(e){
+    var a=alvo(e);if(e.pointerType==="mouse"&&a&&!a.contains(e.relatedTarget)){a.classList.remove("ajuda-suprimida");if(!a.contains(document.activeElement)&&!a.classList.contains("ajuda-fixada"))fechar(a);}
+  });
+  document.addEventListener("focusin",function(e){
+    var a=alvo(e);if(a&&e.target.matches(".ajuda-icone:focus-visible")&&!a.classList.contains("ajuda-suprimida"))abrir(a);
+  });
+  document.addEventListener("focusout",function(e){
+    var a=alvo(e);if(a&&!a.contains(e.relatedTarget)){a.classList.remove("ajuda-suprimida","ajuda-fixada");fechar(a);}
+  });
+  document.addEventListener("click",function(e){
+    var b=e.target.closest&&e.target.closest(".ajuda-icone");
+    if(b){e.preventDefault();e.stopPropagation();var a=b.closest(".ajuda");
+      if(a.classList.contains("ajuda-fixada")){a.classList.remove("ajuda-fixada");a.classList.add("ajuda-suprimida");fechar(a);}
+      else{a.classList.remove("ajuda-suprimida");a.classList.add("ajuda-fixada");abrir(a);}return;}
+    if(atual&&!atual.contains(e.target)){atual.classList.remove("ajuda-fixada");fechar(atual);}
+  });
+  document.addEventListener("keydown",function(e){if(e.key==="Escape"&&atual){atual.classList.remove("ajuda-fixada");atual.classList.add("ajuda-suprimida");fechar(atual);}});
+  window.addEventListener("resize",function(){if(atual)posicionar(atual);});
+  window.addEventListener("scroll",function(){if(atual)posicionar(atual);},true);
 })();
-
+ 
 /* Filtros de compras: o select nativo continua sendo a fonte dos parâmetros GET.
    Checkboxes sem name apenas espelham option.selected. Nenhum cálculo financeiro. */
 (function () {
@@ -174,6 +204,7 @@
     clear.addEventListener("click",function(){entries.forEach(function(e){e.o.selected=false;});sync();select.dispatchEvent(new Event("change",{bubbles:true}));});
     box.addEventListener("keydown",function(e){if(e.key==="Escape"&&!panel.hidden){e.preventDefault();close();trigger.focus();}});
     document.addEventListener("click",function(e){if(!box.contains(e.target))close();});
+    if(select.form)select.form.addEventListener("submit",close);
     select.addEventListener("change",sync);box.appendChild(trigger);box.appendChild(panel);select.insertAdjacentElement("afterend",box);select.hidden=true;sync();
   }
   function init(root){(root||document).querySelectorAll("select[data-multifiltro]").forEach(setup);
