@@ -1,0 +1,32 @@
+{% extends "base.html" %}{% load formatos %}
+{% block titulo %}Pedidos de compra{% endblock %}
+{% block migalha %}<b>Pedidos de compra</b>{% endblock %}
+{% block conteudo %}
+{% include "custos/_ultima.html" %}
+<div class="cab">
+  <form class="form-linha" method="get">
+    <label>Contrato<select name="c" onchange="this.form.submit()"><option value="">Todos</option>{% for ct in contratos %}<option value="{{ ct.pk }}"{% if contrato_id == ct.pk|stringformat:"s" %} selected{% endif %}>{{ ct.codigo }}</option>{% endfor %}</select></label>
+    <label>Mostrar<select name="filtro" onchange="this.form.submit()">{% for v, t in filtros %}<option value="{{ v }}"{% if filtro == v %} selected{% endif %}>{{ t }}</option>{% endfor %}</select></label>
+  </form>
+  {% if pode_classificar %}<a class="btn" href="{% url 'importar_pedidos' %}">Importar pedidos do Omie</a>{% endif %}
+</div>
+<p class="mut">Os itens são classificados automaticamente pela descrição do produto (grupo e categoria). Corrija só o que estiver errado: a correção vira "manual", vale para o mesmo produto nos próximos pedidos e nunca é sobrescrita.</p>
+{% if limite %}<div class="msg info">Mostrando os primeiros {{ limite }} itens. Filtre por contrato.</div>{% endif %}
+<form method="post">{% csrf_token %}
+<div class="tabela"><table class="compacta">
+  <thead><tr><th>Contrato</th><th>Pedido</th><th>Fornecedor</th><th>Item</th><th>Grupo</th><th class="n">Qtd</th><th class="n">Valor (R$)</th><th>Categoria</th><th>Origem</th></tr></thead>
+  <tbody>{% for i in linhas %}<tr>
+    <td><a href="{% url 'contrato' i.pedido.contrato_id %}?aba=custos">{{ i.pedido.contrato.codigo }}</a></td>
+    <td><b>{{ i.pedido.numero }}</b><br><small class="mut">{{ i.pedido.situacao_aprovacao|default:"aprovação não informada" }}</small></td>
+    <td>{{ i.pedido.fornecedor|truncatechars:30 }}</td>
+    <td>{% if i.sintetico %}<span class="mut">Pedido inteiro (sem detalhe dos itens)</span>{% else %}{{ i.descricao|truncatechars:60 }}{% if i.codigo_produto %}<br><small class="mut">{{ i.codigo_produto }}</small>{% endif %}{% endif %}</td>
+    <td>{{ i.grupo|default:"–" }}</td>
+    <td class="n">{% if not i.sintetico %}{{ i.quantidade|num }} {{ i.unidade }}{% if i.quantidade_recebida is not None %}<br><small class="mut">recebido {{ i.quantidade_recebida|num }}</small>{% endif %}{% endif %}</td>
+    <td class="n">{{ i.valor|brl }}</td>
+    <td>{% if pode_classificar %}<select name="cat_{{ i.pk }}"><option value="">— a classificar —</option>{% for v, t in categorias %}<option value="{{ v }}"{% if v == i.categoria %} selected{% endif %}>{{ t }}</option>{% endfor %}</select>{% else %}{{ i.get_categoria_display|default:"A classificar" }}{% endif %}</td>
+    <td>{% include "custos/_origem.html" with item=i %}</td></tr>
+  {% empty %}<tr><td colspan="9" class="vazio">{% if filtro == "pendentes" %}Nenhum item a classificar.{% else %}Nenhum item.{% endif %}</td></tr>{% endfor %}</tbody>
+</table></div>
+{% if linhas and pode_classificar %}<div class="acoes" style="margin-top:12px"><button class="btn p">Salvar correções</button></div>{% endif %}
+</form>
+{% endblock %}

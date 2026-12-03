@@ -1,0 +1,25 @@
+{% extends "base.html" %}{% load formatos %}
+{% block titulo %}Budget de compras · {{ c.codigo }}{% endblock %}
+{% block migalha %}<a href="{% url 'contrato' c.pk %}?aba=custos" class="mut">{{ c.codigo }}</a> › <b>Importar budget de compras</b>{% endblock %}
+{% block conteudo %}
+<div class="cab"><div><h1>Importar budget de compras</h1><p>Passo 1 de 2 · envie a planilha · no passo 2 você confere a prévia e ajusta categorias antes de gravar.</p></div></div>
+{% if vigente %}<div class="msg info">Já existe o budget rev. {{ vigente.numero }} (R$ {{ vigente.total_linhas|brl }}). A nova importação vira a revisão {{ vigente.numero|add:1 }} e exige o motivo.</div>{% endif %}
+<div class="grade2">
+  <form class="painel" method="post" enctype="multipart/form-data">{% csrf_token %}
+    <h2>Arquivo</h2>
+    <p><input type="file" name="arquivo" accept=".xlsx,.xlsm" required></p>
+    <button class="btn p">Ler planilha</button>
+  </form>
+  <aside class="painel">
+    <h2>Como a planilha deve estar</h2>
+    <ul style="margin:0;padding-left:18px">
+      <li>Modelo do orçamentista (aba "Budget Passado Compras"), com o resumo no topo e as seções numeradas.</li>
+      <li><b>1. Equipamentos</b>: colunas Aço, Usinagem e Pintura por item viram uma linha de cada categoria.</li>
+      <li><b>2. Componentes</b>: só as linhas finais (subitens). Equipamento com "Elétrica" ou "Automação" no nome vai para Elétrica e automação.</li>
+      <li><b>3. Montagem</b>: mão de obra, despesas de campo e engenharia (cálculo, ART) separadas pela descrição.</li>
+      <li><b>4 a 6</b>: içamento, locações e frete.</li>
+      <li>Linhas com valor zero ficam fora. O budget vale pela <b>soma das linhas</b>; a diferença para o resumo da planilha exige justificativa.</li>
+    </ul>
+  </aside>
+</div>
+{% endblock %}

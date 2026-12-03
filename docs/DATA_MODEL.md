@@ -56,3 +56,36 @@ líquido da NF      = medição − desconto direto − retenção − amortiza�
 | BM.data_prevista_faturamento | data ou vazio | move o BM na previsão (D36) |
 
 Painel e contrato de dados com o frontend: `docs/CONTRATO_DADOS_FRONTEND.md`.
+
+## Etapa 4a — compras × budget (app `custos`)
+
+```
+Contrato 1─* OrcamentoCompras 1─* LinhaOrcamento     (budget de compras; só uma revisão vigente)
+Contrato 1─* PedidoCompra 1─* ItemPedido             (pedidos do Omie; item = unidade de classificação)
+Contrato 0─* ProjetoOmie                             (projeto do Omie → contrato; sem contrato = não importar)
+Organizacao 1─* SugestaoCategoria                    (correções manuais por produto/fornecedor)
+Organizacao 1─* ImportacaoOmie                       (registro de cada importação: última atualização)
+```
+
+| Tabela | Campos | Observação |
+|---|---|---|
+| ProjetoOmie | nome, contrato (vazio = não importar), atualizado em/por | único por organização + nome |
+| ImportacaoOmie | empresa, quando, usuário, arquivo, formato, contagens, números dos pedidos no arquivo | só inserção; os números mostram o pedido que sumiu do último arquivo |
+| OrcamentoCompras | número, arquivo, total_linhas, total_resumo, justificativa, vigente | baseline = soma das linhas (D52) |
+| LinhaOrcamento | seção, grupo, código, descrição, un, quantidade, peso_kg, categoria, valor | criadas em lote, sem auditoria por linha |
+| PedidoCompra | empresa, número, fornecedor (nome, razão, CNPJ), valor, situação, situação da aprovação, etapa, previsão de entrega, categoria do Omie, projeto do Omie, comprador, inclusão, aprovação | chave: organização + empresa + número |
+| ItemPedido | sintético, código do produto, descrição, un, quantidade, quantidade recebida, valor unitário, valor, categoria, grupo, origem da classificação, classificado por/em | categoria vazia = a classificar; origem: manual, aprendida, regra, pedido, fornecedor |
+| SugestaoCategoria | tipo (produto/fornecedor), chave, categoria, grupo | correção manual reaproveitada; editável no admin |
+
+Categorias: aço, usinagem, componentes, pintura, elétrica e automação, fabricação, engenharia, montagem – mão de obra,
+montagem – despesas de campo, içamento, locações, frete, retrabalho/RNC, outros.
+
+## Cálculo compras × budget (`dominio.calculos`)
+
+```
+partes do pedido   = itens (categoria, valor) + diferença para o valor do pedido em "a classificar"
+comprado           = Σ partes de pedidos com aprovação "Aprovado"
+em aprovação       = Σ partes dos demais pedidos (cancelado/reprovado não conta)
+saldo a comprar    = budget − comprado − em aprovação   (negativo = acima do budget)
+% comprometido     = (comprado + em aprovação) ÷ budget
+```

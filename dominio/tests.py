@@ -151,3 +151,94 @@ class PlanejamentoDoContrato(TestCase):
         # projeção de 1.000.000 com 250.000 de amortização passa a 1.200.000 → amortização 300.000
         self.assertEqual(c.proporcional(D("250000"), D("1200000"), D("1000000")), D("300000.00"))
         self.assertEqual(c.proporcional(D("10"), D("5"), D("0")), D("0.00"))
+
+class ComprasBudgetTests(TestCase):
+    """Etapa 4a: budget de compras × pedidos do Omie."""
+
+    def test_situacao_do_pedido(self):
+        self.assertTrue(c.pedido_conta("Aguardando entrega", "Aprovado"))
+        self.assertFalse(c.pedido_conta("Cancelado", "Aprovado"))
+        self.assertFalse(c.pedido_conta("Aguardando entrega", "Reprovado"))
+        self.assertTrue(c.pedido_aprovado("Aprovado"))
+        self.assertFalse(c.pedido_aprovado("Aprovação Não Solicitada"))
+        self.assertFalse(c.pedido_aprovado("Aguardando Aprovação"))
+
+    def test_atraso(self):
+        hoje = date(2026, 12, 3)
+        self.assertTrue(c.pedido_atrasado("Previsão de entrega atrasada", date(2026, 12, 20), hoje))
+        self.assertTrue(c.pedido_atrasado("Aguardando entrega", date(2026, 12, 2), hoje))
+        self.assertTrue(c.pedido_atrasado("Recebido Parcialmente", date(2026, 11, 30), hoje))
+        self.assertFalse(c.pedido_atrasado("Aguardando entrega", date(2026, 12, 3), hoje))
+        self.assertFalse(c.pedido_atrasado("Recebido", date(2026, 11, 1), hoje))
+        self.assertFalse(c.pedido_atrasado("Encerrado", date(2026, 11, 1), hoje))
+        self.assertFalse(c.pedido_atrasado("Aguardando entrega", None, hoje))
+        self.assertFalse(c.pedido_atrasado("", date(2026, 11, 1), hoje))  # relatório sem a coluna Situação
+        self.assertTrue(c.pedido_entregue("Recebido Totalmente"))
+        self.assertFalse(c.pedido_entregue("Recebido Parcialmente"))
+
+    def test_itens_que_nao_fecham_com_o_pedido_vao_para_a_classificar(self):
+        self.assertEqual(c.partes_do_pedido("1000", [("aco", "1000")]), [("aco", D("1000.00"))])
+        self.assertEqual(c.partes_do_pedido("1000", [("", "1000")]), [(None, D("1000.00"))])
+        partes = c.partes_do_pedido("1000", [("aco", "600"), ("componentes", "300")])
+        self.assertEqual(partes, [("aco", D("600.00")), ("componentes", D("300.00")), (None, D("100.00"))])
+        self.assertEqual(sum(v for _, v in partes), D("1000.00"))
+        # pedido diminuiu no Omie depois da exportação por item: a diferença negativa reduz "a classificar"
+        self.assertEqual(c.partes_do_pedido("800", [("aco", "600"), ("componentes", "300")])[-1], (None, D("-100.00")))
+        self.assertEqual(c.partes_do_pedido("500", []), [(None, D("500.00"))])
+
+    def test_resumo_por_categoria(self):
+        linhas, total = c.resumo_compras(
+            {"aco": D("300000"), "componentes": D("900000"), "frete": D("50000")},
+            [("aco", D("48000"), True), ("aco", D("5000"), False), ("componentes", D("95000"), True),
+             ("engenharia", D("15000"), True), (None, D("4000"), True)])
+        por = {l.categoria: l for l in linhas}
+        self.assertEqual(por["aco"].comprado, D("48000.00"))
+        self.assertEqual(por["aco"].em_aprovacao, D("5000.00"))
+        self.assertEqual(por["aco"].saldo, D("247000.00"))
+        self.assertEqual(por["aco"].pct, D("17.7"))
+        self.assertIsNone(por["engenharia"].pct)
+        self.assertTrue(por["engenharia"].fora_do_budget)
+        self.assertFalse(por["frete"].fora_do_budget)
+        self.assertEqual(linhas[-1].categoria, None)  # a classificar por último
+        self.assertEqual(total.orcado, D("1250000.00"))
+        self.assertEqual(total.comprometido, D("167000.00"))
+
+    def test_acima_do_budget(self):
+        linhas, _ = c.resumo_compras({"frete": D("100")}, [("frete", D("80"), True), ("frete", D("30"), False)])
+        self.assertTrue(linhas[0].acima_do_budget)
+        self.assertEqual(linhas[0].saldo, D("-10.00"))
+
+
+class ClassificacaoAutomaticaTests(TestCase):
+    """Regras fixas sobre a descrição do produto (dominio/classificacao.py)."""
+
+    def test_grupos_e_categorias(self):
+        from dominio.classificacao import por_regra
+        casos = {
+            "CHAPA 1/4POL AISI 1020/ASTM A36": ("aco", "Chapas"),
+            "CANTONEIRA 3/16 X 2 X 2POL ACO CARBONO": ("aco", "Cantoneiras"),
+            "PERFIL W 150 X 13 X 6000 ASTM A572": ("aco", "Perfis e vigas"),
+            "PARAFUSO SEXTAVADO M08X90 DIN 931": ("componentes", "Fixadores"),
+            "BUCHA DE FIXACAO - H 312": ("componentes", "Rolamentos, mancais e buchas"),
+            "ROLAMENTO AUTOCOMPENSADOR DE ROLOS": ("componentes", "Rolamentos, mancais e buchas"),
+            "MOTORREDUTOR 20 CV": ("componentes", "Motores e redutores"),
+            "ACOPLAMENTO INDUSTRIAL 2P+T 16A 220V": ("eletrica", "Material elétrico"),
+            "CHAPA 6MM UHMW": ("componentes", "Plásticos técnicos e revestimentos"),
+            "GRADE DE PISO PULTRUDADO E=38MM": ("componentes", "Pisos, grades e guarda-corpos"),
+            "KIT FIXACAO EM INOX P/ GRADE DE PISO": ("componentes", "Pisos, grades e guarda-corpos"),
+            "DISCO DE CORTE 4.1/2 X 1MM - ACO CARBONO": ("fabricacao", "Consumíveis de solda e corte"),
+            "CARTUCHO DE TINTA 712 - PRETO": ("outros", "Escritório e informática"),
+            "FRETES SOBRE COMPRAS": ("frete", "Frete"),
+            "USINAGEM - PECAS DE MEDIO PORTE": ("usinagem", "Serviço de usinagem"),
+            "SERVICO DE ESCANEAMENTO 3D E MODELAGEM": ("engenharia", "Levantamento e projeto"),
+            "OUTROS SERVICOS DE TERCEIROS": (None, "Serviços de terceiros"),
+        }
+        for descricao, esperado in casos.items():
+            self.assertEqual(por_regra(descricao, "AB_Obra"), esperado, descricao)
+        self.assertIsNone(por_regra("ITEM SEM PALAVRA CONHECIDA"))
+        self.assertIsNone(por_regra(""))
+
+    def test_itens_de_apoio_seguem_o_projeto(self):
+        from dominio.classificacao import por_regra
+        self.assertEqual(por_regra("LUVA VAQUETA", "AB123_Montagem_Obra"), ("montagem_despesas", "EPI e uniformes"))
+        self.assertEqual(por_regra("LUVA VAQUETA", "AB123_Fabricacao"), ("fabricacao", "EPI e uniformes"))

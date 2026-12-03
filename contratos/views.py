@@ -19,8 +19,7 @@ from medicoes.models import BM, BMItem
 ABAS = [("resumo", "Resumo"), ("itens", "Itens / EAP"), ("planejamento", "Planejamento"),
         ("bm", "Boletins de medição"), ("faturamento", "Faturamento"), ("custos", "Custos"),
         ("aditivos", "Aditivos e pleitos"), ("documentos", "Documentos"), ("historico", "Histórico")]
-EM_BREVE = {"custos": "Etapa 4 — orçamento, realizado, compromissos e EAC.",
-            "aditivos": "Etapa 2 (P2) — aditivos e pleitos.",
+EM_BREVE = {"aditivos": "Etapa 2 (P2) — aditivos e pleitos.",
             "documentos": "Etapa 1 (próxima entrega) — anexos do contrato e evidências."}
 
 
@@ -97,6 +96,9 @@ def detalhe(request, pk):
         ctx["bms"] = contrato.bms.order_by("-numero", "-revisao")
         ctx["bm_aberto"] = contrato.bms.filter(status__in=BM.ABERTOS).first()
         ctx["competencia_bm"] = request.session.pop("form_competencia_bm", None)  # preserva após erro
+    if aba == "custos" and pode(request.user, "ver_compras"):
+        from custos.servicos import resumo
+        ctx["compras"] = resumo(contrato)
     if aba == "faturamento":
         from faturamento.servicos import linhas_do_contrato
         ctx["linhas_fat"] = linhas_do_contrato(contrato)

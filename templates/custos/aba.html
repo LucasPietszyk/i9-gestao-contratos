@@ -1,0 +1,75 @@
+{% load formatos %}{# Aba Custos do contrato — etapa 4a: budget de compras × pedidos do Omie #}
+{% if not pode.ver_compras %}
+  <div class="painel vazio"><h2>Custos</h2><p>Seu perfil não acessa os custos deste contrato.</p></div>
+{% else %}{% with r=compras %}
+<div class="cab" style="margin-bottom:12px">
+  <div><h2 style="margin:0">Compras × budget</h2>
+    <p class="mut" style="margin:2px 0 0">{% if r.orcamento %}Budget de compras rev. {{ r.orcamento.numero }} · {{ r.orcamento.arquivo }} · {{ r.orcamento.criado_em|date:"d/m/Y" }}{% if r.orcamento.diferenca_resumo %} · resumo da planilha R$ {{ r.orcamento.total_resumo|brl }} (diferença R$ {{ r.orcamento.diferenca_resumo|brl }}: {{ r.orcamento.justificativa }}){% endif %}{% else %}Sem budget de compras importado.{% endif %}
+    {% if r.projetos %} · projeto{{ r.projetos|length|pluralize }} no Omie: <b>{{ r.projetos|join:", " }}</b>{% endif %}</p></div>
+  {% if pode.gerir_compras %}<div class="acoes">
+    <a class="btn" href="{% url 'importar_budget' c.pk %}">{% if r.orcamento %}Revisar budget de compras{% else %}Importar budget de compras{% endif %}</a>
+    <a class="btn" href="{% url 'importar_pedidos' %}">Importar pedidos do Omie</a>
+    {% if r.a_classificar %}<a class="btn p" href="{% url 'itens_compra' %}?c={{ c.pk }}">Classificar {{ r.a_classificar }} item(ns)</a>{% endif %}
+  </div>{% endif %}
+</div>
+
+{% include "custos/_ultima.html" with ultima=r.ultima %}
+
+<div class="cards">
+  <div class="card destaque"><span>Budget de compras</span><b data-money>{% if r.orcamento %}R$ {{ r.total.orcado|brl }}{% else %}não importado{% endif %}</b><small>{% if r.orcamento %}soma das linhas{% else %}importe a planilha do orçamentista{% endif %}</small></div>
+  <div class="card"><span>Comprado (pedido aprovado)</span><b data-money>R$ {{ r.total.comprado|brl }}</b><small>{% if r.total.orcado %}{{ r.total.comprado|pctfr:r.total.orcado }} do budget{% endif %}</small></div>
+  <div class="card"><span>Em aprovação</span><b data-money>R$ {{ r.total.em_aprovacao|brl }}</b>{% if r.sem_situacao %}<small>inclui R$ {{ r.sem_situacao|brl0 }} sem situação no Omie</small>{% endif %}</div>
+  <div class="card"><span>Saldo a comprar</span>{% if r.orcamento %}<b data-money class="{% if r.total.saldo < 0 %}neg{% endif %}">R$ {{ r.total.saldo|brl }}</b>{% else %}<b>–</b><small>sem budget</small>{% endif %}</div>
+</div>
+
+{% if r.alertas %}<div class="msg warning"><b>Alertas</b><ul style="margin:6px 0 0">{% for a in r.alertas %}<li>{{ a.texto }}{% if a.pedidos %} — pedidos {{ a.pedidos }}{% endif %}{% if a.valor %} · R$ {{ a.valor|brl }}{% endif %}</li>{% endfor %}</ul></div>{% endif %}
+
+<div class="tabela" style="margin-bottom:18px"><table>
+  <thead><tr><th>Categoria</th><th class="n">Budget (R$)</th><th class="n">Comprado – aprovado (R$)</th><th class="n">Em aprovação (R$)</th><th class="n">Saldo a comprar (R$)</th><th class="n">% comprometido</th><th>Situação</th></tr></thead>
+  <tbody>{% for l in r.linhas %}<tr class="{% if l.acima_do_budget %}erro{% endif %}">
+    <td>{% if l.categoria %}{{ l.rotulo }}{% else %}<a href="{% url 'itens_compra' %}?c={{ c.pk }}"><b>{{ l.rotulo }}</b></a>{% endif %}</td>
+    <td class="n">{% if l.orcado %}{{ l.orcado|brl }}{% else %}–{% endif %}</td><td class="n">{{ l.comprado|brl }}</td><td class="n">{{ l.em_aprovacao|brl }}</td>
+    <td class="n">{% if l.categoria and l.orcado %}{{ l.saldo|brl }}{% else %}–{% endif %}</td><td class="n">{{ l.pct|pct }}</td>
+    <td>{% if l.acima_do_budget %}<span class="selo st-devolvido">acima do budget</span>{% elif l.fora_do_budget and r.orcamento %}<span class="selo st-enviado">sem budget</span>{% elif not l.categoria %}<span class="selo st-enviado">classificar</span>{% endif %}</td></tr>
+  {% empty %}<tr><td colspan="7" class="vazio">Sem budget e sem pedidos neste contrato.</td></tr>{% endfor %}
+  {% if r.linhas %}<tr class="total"><td>Total</td><td class="n">{{ r.total.orcado|brl }}</td><td class="n">{{ r.total.comprado|brl }}</td><td class="n">{{ r.total.em_aprovacao|brl }}</td><td class="n">{% if r.orcamento %}{{ r.total.saldo|brl }}{% else %}–{% endif %}</td><td class="n">{{ r.total.pct|pct }}</td><td></td></tr>{% endif %}
+  </tbody></table></div>
+
+<h2>O que foi comprado</h2>
+<p class="mut" style="margin-top:-6px">Itens dos pedidos agrupados por categoria e tipo. Clique para abrir. A classificação é automática pela descrição do produto; para corrigir, use <a href="{% url 'itens_compra' %}?c={{ c.pk }}&filtro=todos">Pedidos de compra</a> (a correção vale para o mesmo produto nos próximos pedidos).</p>
+<div class="painel" style="padding:6px 14px;margin-bottom:18px">
+{% for nome, cat in r.comprado_por_grupo %}
+  <details style="border-bottom:1px solid var(--line);padding:8px 0">
+    <summary style="cursor:pointer;display:flex;justify-content:space-between;gap:12px"><b>{{ nome }}</b><span><span class="mut">{{ cat.n }} ite{{ cat.n|pluralize:"m,ns" }} ·</span> R$ {{ cat.total|brl }}</span></summary>
+    {% for gnome, g in cat.grupos %}
+    <details style="margin:6px 0 6px 18px">
+      <summary style="cursor:pointer;display:flex;justify-content:space-between;gap:12px"><span>{{ gnome }} <span class="mut">({{ g.itens|length }})</span></span><span>R$ {{ g.total|brl }}</span></summary>
+      <div class="tabela" style="margin:6px 0"><table class="compacta">
+        <thead><tr><th>Pedido</th><th>Fornecedor</th><th>Item</th><th class="n">Qtd</th><th class="n">Valor (R$)</th><th>Classificação</th></tr></thead>
+        <tbody>{% for i, p in g.itens %}<tr><td>{{ p.numero }}</td><td>{{ p.fornecedor|truncatechars:30 }}</td>
+          <td>{% if i.sintetico %}<span class="mut">pedido inteiro (sem detalhe dos itens)</span>{% else %}{{ i.descricao|truncatechars:60 }}{% endif %}</td>
+          <td class="n">{% if not i.sintetico %}{{ i.quantidade|num }} {{ i.unidade }}{% endif %}</td><td class="n">{{ i.valor|brl }}</td>
+          <td>{% include "custos/_origem.html" with item=i %}</td></tr>{% endfor %}</tbody>
+      </table></div>
+    </details>
+    {% endfor %}
+  </details>
+{% empty %}<p class="mut">Nenhum item comprado neste contrato.</p>{% endfor %}
+</div>
+
+<details class="painel" style="padding:10px 14px">
+<summary style="cursor:pointer"><b>Pedidos de compra ({{ r.pedidos|length }})</b> <span class="mut">— clique para abrir a lista com aprovação, situação e previsão de entrega</span></summary>
+<div class="tabela" style="margin-top:10px"><table>
+  <thead><tr><th>Pedido</th><th>Fornecedor</th><th>Categoria</th><th>Aprovação</th><th>Situação no Omie</th><th>Previsão de entrega</th><th class="n">Valor (R$)</th></tr></thead>
+  <tbody>{% for x in r.pedidos %}<tr class="{% if not x.conta %}mut{% endif %}">
+    <td><b>{{ x.p.numero }}</b>{% if x.itens|length > 1 %} <small class="mut">{{ x.itens|length }} itens</small>{% endif %}</td>
+    <td>{{ x.p.fornecedor }}</td>
+    <td>{{ x.categorias|join:", " }}{% if x.pendentes %} <span class="selo st-enviado">{{ x.pendentes }} a classificar</span>{% endif %}</td>
+    <td>{% if not x.conta %}<span class="selo st-encerrado">não conta</span>{% elif x.aprovado %}<span class="selo st-aprovado">aprovado</span>{% elif x.p.situacao_aprovacao %}<span class="selo st-enviado">{{ x.p.situacao_aprovacao }}</span>{% else %}<span class="selo st-rascunho">não informada</span>{% endif %}</td>
+    <td>{{ x.p.situacao|default:"–" }}{% if x.atrasado %} <span class="selo st-devolvido">atrasado</span>{% endif %}</td>
+    <td>{{ x.p.previsao_entrega|date:"d/m/Y"|default:"–" }}</td><td class="n">{{ x.p.valor|brl }}</td></tr>
+  {% empty %}<tr><td colspan="7" class="vazio">Nenhum pedido do Omie ligado a este contrato.{% if pode.gerir_compras %} <a href="{% url 'importar_pedidos' %}">Importar pedidos</a>.{% endif %}</td></tr>{% endfor %}</tbody>
+</table></div>
+</details>
+<p class="mut" style="margin-top:10px">Esta aba mostra só compras. Fabricação própria, mão de obra, custo realizado (NF) e margem entram nas próximas etapas.</p>
+{% endwith %}{% endif %}

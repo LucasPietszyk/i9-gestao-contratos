@@ -318,3 +318,109 @@ def proporcional(valor, novo_total, antigo_total) -> Decimal:
     if not antigo_total:
         return ZERO
     return dinheiro(d(valor) * d(novo_total) / d(antigo_total))
+
+
+# --------------------------------------------------------------------------- compras × budget (etapa 4a)
+
+def _texto(valor) -> str:
+    """Minúsculas e sem acento, para comparar textos que vêm do Omie."""
+    import unicodedata
+
+    texto = unicodedata.normalize("NFKD", str(valor or ""))
+    return "".join(ch for ch in texto if not unicodedata.combining(ch)).strip().lower()
+
+
+def pedido_conta(situacao: str, aprovacao: str) -> bool:
+    """Pedido cancelado ou reprovado não compromete o budget."""
+    return "cancel" not in _texto(situacao) and "reprov" not in _texto(aprovacao)
+
+
+def pedido_aprovado(aprovacao: str) -> bool:
+    """Só "Aprovado" conta como comprado; o resto (não solicitada, aguardando) fica em aprovação."""
+    return _texto(aprovacao) == "aprovado"
+
+
+def pedido_entregue(situacao: str) -> bool:
+    """Recebido por completo ou encerrado ("Recebido Parcialmente" ainda está pendente)."""
+    s = _texto(situacao)
+    return (s.startswith("recebido") and "parcial" not in s) or s.startswith("encerrad") or "conclu" in s
+
+
+def pedido_atrasado(situacao: str, previsao_entrega: date | None, hoje: date) -> bool:
+    """Atrasado pelo próprio Omie ou com a previsão vencida e ainda sem receber tudo.
+    Sem situação (relatório sem essa coluna) não dá para saber se já chegou: não marca atraso."""
+    s = _texto(situacao)
+    if not s:
+        return False
+    if "atrasad" in s:
+        return True
+    if "cancel" in s or pedido_entregue(situacao):
+        return False
+    return bool(previsao_entrega and previsao_entrega < hoje)
+
+
+def partes_do_pedido(valor_pedido, itens: Iterable[tuple]) -> list[tuple]:
+    """Partes (categoria, valor) de um pedido a partir dos itens classificados (None = a classificar).
+
+    Se a soma dos itens não fecha com o valor do pedido (ex.: pedido alterado no Omie depois da
+    exportação por item), a diferença vai para "a classificar": o total nunca diverge do Omie.
+    """
+    valor = dinheiro(valor_pedido)
+    partes = [(cat or None, dinheiro(v)) for cat, v in itens]
+    diferenca = valor - sum((v for _, v in partes), ZERO)
+    if diferenca or not partes:
+        partes.append((None, diferenca))
+    return partes
+
+
+@dataclass
+class LinhaCompras:
+    categoria: str | None  # None = a classificar
+    orcado: Decimal = ZERO
+    comprado: Decimal = ZERO  # pedidos aprovados
+    em_aprovacao: Decimal = ZERO
+
+    @property
+    def comprometido(self) -> Decimal:
+        return self.comprado + self.em_aprovacao
+
+    @property
+    def saldo(self) -> Decimal:
+        """Quanto ainda cabe comprar. Negativo = acima do budget."""
+        return self.orcado - self.comprometido
+
+    @property
+    def pct(self) -> Decimal | None:
+        if not self.orcado:
+            return None
+        return (self.comprometido / self.orcado * CEM).quantize(Decimal("0.1"), rounding=ROUND_HALF_UP)
+
+    @property
+    def acima_do_budget(self) -> bool:
+        return bool(self.orcado) and self.comprometido > self.orcado
+
+    @property
+    def fora_do_budget(self) -> bool:
+        """Compra numa categoria que não tem budget."""
+        return self.categoria is not None and not self.orcado and bool(self.comprometido)
+
+
+def resumo_compras(orcado: dict, partes: Iterable[tuple]) -> tuple[list[LinhaCompras], LinhaCompras]:
+    """Budget × pedidos por categoria.
+
+    orcado: {categoria: valor} na ordem em que deve aparecer.
+    partes: (categoria ou None, valor, aprovado) de cada pedido que conta (já sem cancelados).
+    Devolve (linhas, total). "A classificar" vem por último.
+    """
+    linhas = {cat: LinhaCompras(cat, orcado=dinheiro(v)) for cat, v in orcado.items()}
+    for cat, valor, aprovado in partes:
+        linha = linhas.setdefault(cat, LinhaCompras(cat))
+        if aprovado:
+            linha.comprado += dinheiro(valor)
+        else:
+            linha.em_aprovacao += dinheiro(valor)
+    ordem = [l for c, l in linhas.items() if c is not None] + ([linhas[None]] if None in linhas else [])
+    total = LinhaCompras("total", orcado=sum((l.orcado for l in ordem), ZERO),
+                         comprado=sum((l.comprado for l in ordem), ZERO),
+                         em_aprovacao=sum((l.em_aprovacao for l in ordem), ZERO))
+    return ordem, total

@@ -22,6 +22,10 @@ ACOES = {
     "ver_margem": {P.DIRETORIA, P.GESTOR},
     "administrar": {P.DIRETORIA},
     "ver_previsao": {P.DIRETORIA, P.GESTOR, P.COMERCIAL, P.FINANCEIRO},
+    # Etapa 4a: budget de compras × pedidos. Mostra só compras (sem receita, custo total ou margem),
+    # por isso inclui Suprimentos; margem continua restrita a ver_margem (D51).
+    "ver_compras": {P.DIRETORIA, P.GESTOR, P.SUPRIMENTOS},
+    "gerir_compras": {P.DIRETORIA, P.GESTOR, P.SUPRIMENTOS},
     "lancar_faturamento": {P.DIRETORIA, P.GESTOR, P.FINANCEIRO},
     "registrar_recebimento": {P.DIRETORIA, P.FINANCEIRO},
     "congelar_baseline": {P.DIRETORIA},  # D42: baseline do contrato (pode ser refeita, com motivo)

@@ -55,6 +55,7 @@ INSTALLED_APPS = [
     "contratos",
     "medicoes",
     "faturamento",
+    "custos",
 ]
 
 MIDDLEWARE = [

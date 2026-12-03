@@ -1,0 +1,28 @@
+{% extends "base.html" %}
+{% block titulo %}Importar pedidos do Omie{% endblock %}
+{% block migalha %}<a href="{% url 'itens_compra' %}" class="mut">Pedidos de compra</a> › <b>Importar do Omie</b>{% endblock %}
+{% block conteudo %}
+<div class="cab"><div><h1>Importar pedidos de compra do Omie</h1><p>Atualização diária: exporte o relatório e envie aqui. Reimportar não duplica.</p></div></div>
+{% include "custos/_ultima.html" %}
+<div class="grade2">
+  <form class="painel" method="post" enctype="multipart/form-data">{% csrf_token %}
+    <h2>Arquivo exportado do Omie (.xlsx)</h2>
+    <p><input type="file" name="arquivo" accept=".xlsx,.xlsm" required></p>
+    <button class="btn p">Ler arquivo</button>
+  </form>
+  <aside class="painel">
+    <h2>Qual relatório tirar do Omie</h2>
+    <p style="margin-top:0"><b>Por item (use este no dia a dia):</b> Compras, Estoque e Produção › Relatórios › <i>Pedidos de Compra e Importação de Mercadorias – Por Previsão de Entrega</i>.</p>
+    <ul style="margin:0 0 10px;padding-left:18px">
+      <li>Período: <b>todos os períodos</b> (senão os pedidos com entrega futura ficam de fora).</li>
+      <li>Campos: Projeto, Pedido de Compra, Fornecedor, Descrição e Código do Produto, Quantidade, Valor Total da Compra/Importação, <b>Situação</b>, <b>Situação da Aprovação</b> e <b>Quantidade Recebida</b>.</li>
+      <li>Salve o relatório personalizado para repetir com um clique. Exporte em Excel (tabela dinâmica ou listagem: os dois servem).</li>
+    </ul>
+    <p><b>Também aceita:</b> a listagem de Pedidos de Compra em Excel (um pedido por linha, sem itens).</p>
+    <ul style="margin:0;padding-left:18px">
+      <li>Projeto do Omie ligado a contrato fica salvo; "não importar" (ex.: Fábrica) também.</li>
+      <li>Itens são classificados automaticamente pela descrição; correções manuais nunca são sobrescritas.</li>
+    </ul>
+  </aside>
+</div>
+{% endblock %}
