@@ -143,3 +143,42 @@
   });
   document.addEventListener("keydown", function (ev) { if (ev.key === "Escape") fecharTodos(null); });
 })();
+
+/* Filtros de compras: o select nativo continua sendo a fonte dos parâmetros GET.
+   Checkboxes sem name apenas espelham option.selected. Nenhum cálculo financeiro. */
+(function () {
+  "use strict";
+  function normal(s) { return String(s).normalize("NFD").replace(/[\u0300-\u036f]/g,"").toLowerCase(); }
+  function el(tag, cls, text) { var n=document.createElement(tag); if(cls)n.className=cls; if(text)n.textContent=text; return n; }
+  function setup(select) {
+    if(select.dataset.multifiltroAtivo)return;
+    select.dataset.multifiltroAtivo="1";
+    var box=el("div","multi-filtro"), trigger=el("button","multi-filtro-trigger"), panel=el("div","multi-filtro-painel");
+    trigger.type="button"; trigger.setAttribute("aria-expanded","false"); panel.hidden=true;
+    panel.id=select.id+"-opcoes"; trigger.setAttribute("aria-controls",panel.id);
+    var label=document.querySelector('label[for="'+select.id+'"]');
+    if(label){label.id=select.id+"-rotulo";trigger.setAttribute("aria-labelledby",label.id+" "+select.id+"-resumo");}
+    var resumo=el("span","multi-filtro-resumo"); resumo.id=select.id+"-resumo";trigger.appendChild(resumo);
+    trigger.appendChild(el("span","multi-filtro-seta","▾"));
+    var busca=el("input","multi-filtro-busca"); busca.type="search";busca.placeholder="Buscar opções";busca.setAttribute("aria-label","Buscar "+(label?label.textContent:"opções"));
+    var clear=el("button","btn mini","Limpar seleção");clear.type="button";
+    var list=el("div","multi-filtro-lista"), empty=el("p","mut","Nenhuma opção encontrada.");empty.hidden=true;
+    panel.appendChild(busca);panel.appendChild(clear);panel.appendChild(list);panel.appendChild(empty);
+    var entries=Array.from(select.options).map(function(o){var row=el("label","multi-filtro-opcao"),check=el("input");check.type="checkbox";check.checked=o.selected;check.disabled=o.disabled;row.appendChild(check);row.appendChild(el("span","",o.textContent));list.appendChild(row);check.addEventListener("change",function(){o.selected=check.checked;sync();select.dispatchEvent(new Event("change",{bubbles:true}));});return {o:o,row:row,check:check};});
+    function sync(){var chosen=entries.filter(function(e){e.check.checked=e.o.selected;return e.o.selected;});resumo.textContent=chosen.length===0?"Todos":chosen.length===1?chosen[0].o.textContent:chosen.length+" selecionados";trigger.classList.toggle("selecionado",chosen.length>0);}
+    function close(){panel.hidden=true;trigger.setAttribute("aria-expanded","false");}
+    function open(){document.querySelectorAll(".multi-filtro-trigger[aria-expanded=true]").forEach(function(b){if(b!==trigger)b.click();});panel.hidden=false;trigger.setAttribute("aria-expanded","true");busca.focus();}
+    trigger.addEventListener("click",function(){if(panel.hidden)open();else close();});
+    busca.addEventListener("input",function(){var term=normal(busca.value),found=false;entries.forEach(function(e){e.row.hidden=normal(e.o.textContent).indexOf(term)===-1;if(!e.row.hidden)found=true;});empty.hidden=found;});
+    busca.addEventListener("keydown",function(e){if(e.key==="Enter")e.preventDefault();});
+    clear.addEventListener("click",function(){entries.forEach(function(e){e.o.selected=false;});sync();select.dispatchEvent(new Event("change",{bubbles:true}));});
+    box.addEventListener("keydown",function(e){if(e.key==="Escape"&&!panel.hidden){e.preventDefault();close();trigger.focus();}});
+    document.addEventListener("click",function(e){if(!box.contains(e.target))close();});
+    select.addEventListener("change",sync);box.appendChild(trigger);box.appendChild(panel);select.insertAdjacentElement("afterend",box);select.hidden=true;sync();
+  }
+  function init(root){(root||document).querySelectorAll("select[data-multifiltro]").forEach(setup);
+    (root||document).querySelectorAll(".custos-itens-form").forEach(function(form){if(form.dataset.selecaoAtiva)return;form.dataset.selecaoAtiva="1";var counter=form.querySelector("[data-selecao-itens]"),master=form.querySelector("thead input[type=checkbox]");if(!counter)return;function update(){var checks=Array.from(form.querySelectorAll("input[name=sel]")),selected=checks.filter(function(c){return c.checked;});counter.textContent=selected.length+" selecionado(s) nesta página";if(master){master.checked=checks.length>0&&selected.length===checks.length;master.indeterminate=selected.length>0&&selected.length<checks.length;}}form.addEventListener("change",update);update();});
+  }
+  if(document.readyState==="loading")document.addEventListener("DOMContentLoaded",function(){init();});else init();
+  document.addEventListener("htmx:afterSwap",function(e){init(e.target);});
+})();
